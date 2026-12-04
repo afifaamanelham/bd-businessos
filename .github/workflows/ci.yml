@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      BOOTSTRAP_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      MIGRATE_DATABASE_URL: postgresql://app_migrator:dev_only_migrator_password@localhost:5432/businessos
+      DATABASE_URL: postgresql://app_user:dev_only_app_user_password@localhost:5432/businessos
+      TEST_DATABASE_URL: postgresql://app_user:dev_only_app_user_password@localhost:5432/businessos_test
+      TEST_MIGRATE_DATABASE_URL: postgresql://app_migrator:dev_only_migrator_password@localhost:5432/businessos_test
+      APP_MIGRATE_PASSWORD: dev_only_migrator_password
+      APP_USER_PASSWORD: dev_only_app_user_password
+      AI_READER_PASSWORD: dev_only_ai_reader_password
+      WEB_ORIGIN: http://localhost:5173
+      NODE_ENV: test
+      AI_ENABLED: "false"
+      SMS_ENABLED: "false"
+      PAYMENTS_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm db:migrate
+      - run: pnpm test
+      - run: pnpm build
