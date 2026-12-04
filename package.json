@@ -10,7 +10,7 @@
     "dev": "pnpm --parallel --filter @bd/api --filter @bd/web dev",
     "build": "pnpm -r --filter @bd/shared --filter @bd/db --filter @bd/api --filter @bd/web build",
     "lint": "eslint .",
-    "typecheck": "pnpm -r --filter @bd/shared --filter @bd/db --filter @bd/api --filter @bd/web typecheck",
+    "typecheck": "pnpm --filter @bd/shared build && pnpm --filter @bd/db build && pnpm -r --filter @bd/shared --filter @bd/db --filter @bd/api --filter @bd/web typecheck",
     "test": "pnpm -r --filter @bd/shared --filter @bd/api --filter @bd/web test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

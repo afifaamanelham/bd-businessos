@@ -18,7 +18,7 @@
   "scripts": {
     "generate": "prisma generate",
     "build": "prisma generate && tsc",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "prisma generate && tsc --noEmit",
     "bootstrap": "tsx src/cli.ts bootstrap",
     "migrate": "tsx src/cli.ts migrate",
     "reset": "tsx src/cli.ts reset",
