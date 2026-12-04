@@ -1,0 +1,385 @@
+// BD BusinessOS database shape.
+//
+// Row level security, the three database roles, append-only triggers,
+// and composite foreign keys live in the hand-written SQL migration.
+// Do not rely on `prisma migrate dev` to recreate those. Use `pnpm db:migrate`.
+//
+// Money is an integer number of poisha (1 taka = 100 poisha).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MemberRole {
+  OWNER
+  MANAGER
+  STAFF
+  ACCOUNTANT
+
+  @@map("member_role")
+}
+
+enum StockMovementType {
+  OPENING
+  PURCHASE_IN
+  SALE_OUT
+  RETURN_IN
+  ADJUSTMENT
+
+  @@map("stock_movement_type")
+}
+
+enum PaymentMethod {
+  CASH
+  BKASH
+  NAGAD
+  CARD
+
+  @@map("payment_method")
+}
+
+enum LedgerEntryType {
+  SALE_DUE
+  PAYMENT
+  RETURN_REVERSAL
+
+  @@map("ledger_entry_type")
+}
+
+/// The shop. This row is the tenant. There is no separate business_id column;
+/// policies compare id to the current business setting. See the SQL migration.
+model Business {
+  id                  String    @id @default(uuid()) @db.Uuid
+  name                String
+  address             String?
+  phone               String?
+  city                String?
+  blockNegativeStock  Boolean   @default(true) @map("block_negative_stock")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  memberships Membership[]
+  categories  Category[]
+  products    Product[]
+  customers   Customer[]
+  sales       Sale[]
+
+  @@map("businesses")
+}
+
+/// A person who can sign in. A person may belong to more than one shop.
+/// The password is NOT stored here. See user_credentials in the SQL migration.
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  phone            String    @unique
+  email            String?
+  name             String
+  preferredLocale  String    @default("bn") @map("preferred_locale")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  memberships Membership[]
+  auditLogs   AuditLog[]
+
+  @@map("users")
+}
+
+model Membership {
+  id         String    @id @default(uuid()) @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  role       MemberRole
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, businessId])
+  @@index([businessId])
+  @@map("memberships")
+}
+
+model Category {
+  id         String    @id @default(uuid()) @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  nameBn     String?   @map("name_bn")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@index([businessId])
+  @@map("categories")
+}
+
+model Product {
+  id               String    @id @default(uuid()) @db.Uuid
+  businessId       String    @map("business_id") @db.Uuid
+  categoryId       String?   @map("category_id") @db.Uuid
+  name             String
+  nameBn           String?   @map("name_bn")
+  brand            String?
+  description      String?
+  basePricePoisha  Int       @map("base_price_poisha")
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  business Business         @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  category Category?        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  variants ProductVariant[]
+
+  @@index([businessId])
+  @@map("products")
+}
+
+model ProductVariant {
+  id                  String    @id @default(uuid()) @db.Uuid
+  businessId          String    @map("business_id") @db.Uuid
+  productId           String    @map("product_id") @db.Uuid
+  size                String
+  colour              String
+  sku                 String
+  barcode             String?
+  sellingPricePoisha  Int       @map("selling_price_poisha")
+  costPricePoisha     Int       @map("cost_price_poisha")
+  reorderLevel        Int       @default(0) @map("reorder_level")
+  quantityOnHand      Int       @default(0) @map("quantity_on_hand")
+  averageCostPoisha   Int       @default(0) @map("average_cost_poisha")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  movements StockMovement[]
+
+  @@index([businessId, sku])
+  @@index([productId])
+  @@map("product_variants")
+}
+
+/// Append-only. Quantity is signed: stock in is positive, stock out is negative.
+model StockMovement {
+  id             String            @id @default(uuid()) @db.Uuid
+  businessId     String            @map("business_id") @db.Uuid
+  variantId      String            @map("variant_id") @db.Uuid
+  type           StockMovementType
+  quantity       Int
+  unitCostPoisha Int?              @map("unit_cost_poisha")
+  reason         String?
+  saleId         String?           @map("sale_id") @db.Uuid
+  returnId       String?           @map("return_id") @db.Uuid
+  createdById    String?           @map("created_by_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, variantId, createdAt])
+  @@map("stock_movements")
+}
+
+model Customer {
+  id             String    @id @default(uuid()) @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  name           String
+  phone          String?
+  address        String?
+  notes          String?
+  balancePoisha  Int       @default(0) @map("balance_poisha")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  business Business               @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  ledger   CustomerLedgerEntry[]
+  sales    Sale[]
+
+  @@index([businessId])
+  @@map("customers")
+}
+
+/// Append-only. Positive amount increases what the customer owes.
+model CustomerLedgerEntry {
+  id            String          @id @default(uuid()) @db.Uuid
+  businessId    String          @map("business_id") @db.Uuid
+  customerId    String          @map("customer_id") @db.Uuid
+  type          LedgerEntryType @map("entry_type")
+  amountPoisha  Int             @map("amount_poisha")
+  saleId        String?         @map("sale_id") @db.Uuid
+  paymentId     String?         @map("payment_id") @db.Uuid
+  returnId      String?         @map("return_id") @db.Uuid
+  note          String?
+  createdById   String?         @map("created_by_id") @db.Uuid
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, customerId, createdAt])
+  @@map("customer_ledger_entries")
+}
+
+/// A completed sale. Rows are never updated. Use a return to correct one.
+model Sale {
+  id                   String   @id @default(uuid()) @db.Uuid
+  businessId           String   @map("business_id") @db.Uuid
+  invoiceNumber        String   @map("invoice_number")
+  customerId           String?  @map("customer_id") @db.Uuid
+  subtotalPoisha       Int      @map("subtotal_poisha")
+  discountPoisha       Int      @map("discount_poisha")
+  totalPoisha          Int      @map("total_poisha")
+  paidPoisha           Int      @map("paid_poisha")
+  duePoisha            Int      @map("due_poisha")
+  changePoisha         Int      @map("change_poisha")
+  grossProfitPoisha    Int      @map("gross_profit_poisha")
+  idempotencyKey       String   @map("idempotency_key") @db.Uuid
+  shopName             String   @map("shop_name")
+  shopAddress          String?  @map("shop_address")
+  shopPhone            String?  @map("shop_phone")
+  shopCity             String?  @map("shop_city")
+  note                 String?
+  createdById          String?  @map("created_by_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  customer Customer?  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  items    SaleItem[]
+  payments Payment[]
+  returns  SaleReturn[]
+
+  @@unique([businessId, invoiceNumber])
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, createdAt])
+  @@map("sales")
+}
+
+model SaleItem {
+  id              String @id @default(uuid()) @db.Uuid
+  businessId      String @map("business_id") @db.Uuid
+  saleId          String @map("sale_id") @db.Uuid
+  variantId       String @map("variant_id") @db.Uuid
+  productName     String @map("product_name")
+  productNameBn   String? @map("product_name_bn")
+  size            String
+  colour          String
+  sku             String
+  quantity        Int
+  unitPricePoisha Int    @map("unit_price_poisha")
+  unitCostPoisha  Int    @map("unit_cost_poisha")
+  discountPoisha           Int @map("discount_poisha")
+  orderDiscountSharePoisha Int @map("order_discount_share_poisha")
+  lineTotalPoisha          Int @map("line_total_poisha")
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Restrict)
+
+  @@index([saleId])
+  @@map("sale_items")
+}
+
+/// Append-only. Positive amount is money in. Negative amount is a cash refund.
+model Payment {
+  id           String        @id @default(uuid()) @db.Uuid
+  businessId   String        @map("business_id") @db.Uuid
+  saleId       String?       @map("sale_id") @db.Uuid
+  customerId   String?       @map("customer_id") @db.Uuid
+  returnId     String?       @map("return_id") @db.Uuid
+  method       PaymentMethod
+  amountPoisha Int           @map("amount_poisha")
+  note         String?
+  createdById  String?       @map("created_by_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sale Sale? @relation(fields: [saleId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, createdAt])
+  @@map("payments")
+}
+
+model SaleReturn {
+  id                String   @id @default(uuid()) @db.Uuid
+  businessId        String   @map("business_id") @db.Uuid
+  saleId            String   @map("sale_id") @db.Uuid
+  totalPoisha       Int      @map("total_poisha")
+  grossProfitPoisha Int      @map("gross_profit_poisha")
+  note              String?
+  createdById       String?  @map("created_by_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sale  Sale             @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  items SaleReturnItem[]
+
+  @@index([saleId])
+  @@map("sale_returns")
+}
+
+model SaleReturnItem {
+  id              String @id @default(uuid()) @db.Uuid
+  businessId      String @map("business_id") @db.Uuid
+  returnId        String @map("return_id") @db.Uuid
+  saleItemId      String @map("sale_item_id") @db.Uuid
+  variantId       String @map("variant_id") @db.Uuid
+  quantity        Int
+  unitPricePoisha Int    @map("unit_price_poisha")
+  unitCostPoisha  Int    @map("unit_cost_poisha")
+  lineTotalPoisha Int    @map("line_total_poisha")
+
+  saleReturn SaleReturn @relation(fields: [returnId], references: [id], onDelete: Restrict)
+
+  @@index([returnId])
+  @@map("sale_return_items")
+}
+
+model InvoiceCounter {
+  businessId String @map("business_id") @db.Uuid
+  year       Int
+  lastNumber Int    @default(0) @map("last_number")
+
+  @@id([businessId, year])
+  @@map("invoice_counters")
+}
+
+/// Append-only record of important actions.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id") @db.Uuid
+  beforeJson Json?    @map("before_json")
+  afterJson  Json?    @map("after_json")
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, createdAt])
+  @@map("audit_logs")
+}
+
+model PasswordResetToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  businessId  String    @map("business_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(6)
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([businessId])
+  @@map("password_reset_tokens")
+}

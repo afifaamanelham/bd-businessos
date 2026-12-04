@@ -1,0 +1,20 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+*.tsbuildinfo
+
+# Local environment. Commit .env.example only.
+.env
+.env.local
+.env.*.local
+
+# Embedded Postgres data directory.
+.pgdata/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

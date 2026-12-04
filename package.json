@@ -1,0 +1,41 @@
+{
+  "name": "bd-businessos",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @bd/api --filter @bd/web dev",
+    "build": "pnpm -r --filter @bd/shared --filter @bd/db --filter @bd/api --filter @bd/web build",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r --filter @bd/shared --filter @bd/db --filter @bd/api --filter @bd/web typecheck",
+    "test": "pnpm -r --filter @bd/shared --filter @bd/api --filter @bd/web test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:bootstrap": "pnpm --filter @bd/db bootstrap",
+    "db:migrate": "pnpm --filter @bd/db migrate",
+    "db:setup": "pnpm db:bootstrap && pnpm db:migrate",
+    "db:seed": "pnpm --filter @bd/api seed",
+    "db:reset": "pnpm --filter @bd/db reset && pnpm db:seed",
+    "db:embedded": "pnpm --filter @bd/db embedded"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@embedded-postgres/linux-x64",
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma"
+    ]
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0"
+  }
+}

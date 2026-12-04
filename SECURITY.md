@@ -1,0 +1,82 @@
+# Security notes
+
+This file explains the choices that keep one shop from seeing another shop's data.
+It is written for someone setting the project up, not as a formal audit.
+
+## Database roles
+
+Postgres has three roles. The bootstrap script creates them.
+
+| Role | Who uses it | Important limits |
+| --- | --- | --- |
+| `app_migrator` | `pnpm db:migrate` only | Owns the tables. `BYPASSRLS` is on so a few small functions can run before a shop is chosen. The API refuses to start if it is connected as this role. |
+| `app_user` | The API | `NOSUPERUSER`, `NOBYPASSRLS`, not the table owner. This is the role in `DATABASE_URL`. |
+| `ai_reader` | Nobody yet | `SELECT` only, `NOBYPASSRLS`. AI features are not built. |
+
+`app_migrator` has `BYPASSRLS` because login and registration have to read a phone number before any shop is selected. Row level security is forced on the tables, so even the table owner would see nothing without that attribute. The API never uses this role. Treat its password like a production secret.
+
+## How a request is isolated
+
+Every shop table has `business_id`. Row level security is enabled and forced. The policy is:
+
+```sql
+business_id = NULLIF(current_setting('app.current_business_id', true), '')::uuid
+```
+
+If the setting is missing, the comparison fails and the query sees zero rows. Inserts are rejected for the same reason.
+
+The `businesses` table is the shop itself, so its policy compares `id` instead of `business_id`.
+
+The API does its work inside a database transaction that first runs:
+
+```sql
+SELECT set_config('app.current_business_id', <shop id>, true);
+SELECT set_config('app.current_user_id', <user id>, true);
+```
+
+The third argument `true` means the setting lasts only until the transaction ends. A later request on the same pooled connection does not keep the previous shop.
+
+A Prisma extension also adds `businessId` to tenant queries. That is a second check. The database policy is the one that actually blocks a bad query.
+
+Anyone who has the `app_user` password can set the shop id themselves and read any shop. That password must stay on the server. Shop staff never receive a database login.
+
+Child rows use a foreign key that includes `business_id`, so a product in shop A cannot point at a category in shop B.
+
+## Login before a shop is known
+
+Passwords are not on the `users` table. They live in `user_credentials`, which `app_user` cannot read. Sessions and recovery codes are the same: no direct privileges, row level security with no policy.
+
+These functions in the `app_private` schema do the pre-login work. They run as `app_migrator` and are the only way in:
+
+- look up a phone number and check the password hash in the API (argon2id)
+- register an owner, shop, and recovery codes
+- create, read, and delete sessions
+- list the shops a person belongs to
+- use a recovery code or a staff reset link
+- take the next invoice number, after checking the shop setting matches
+
+A failed login always returns "Invalid phone or password." The message is the same when the phone does not exist, the password is wrong, or the account is locked. Five failures lock the account for 15 minutes. The login route is also rate limited per IP.
+
+## Sessions and CSRF
+
+The session id is a random token stored only as a SHA-256 hash. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` in production. Each login creates a new token. Logging out deletes the row, so the old cookie stops working. Changing a password deletes every session for that person.
+
+Cookie requests that change data must send the `x-csrf-token` header. The token comes from `GET /api/auth/csrf` (before login) or from the login response (after login).
+
+## Staff passwords
+
+An owner can add staff. If the phone is new, the API returns a temporary password once. If the person already has an account, their password is not changed.
+
+A password reset link is random, stored as a hash, valid for 30 minutes, and can be used once. It also signs that person out everywhere.
+
+A reset changes the person's login for every shop they belong to. A manager can reset a cashier. Only an owner can reset other roles. This is a real risk if one person works in two shops: an owner in shop A can reset a shared cashier and that also signs them out of shop B. The README mentions it.
+
+Owner self-service recovery uses one-time codes created at signup. They are hashed and shown once. Email reset and SMS OTP are not built.
+
+## Money and stock records
+
+`stock_movements`, `customer_ledger_entries`, `payments`, and `audit_logs` are append-only. `app_user` can select and insert, not update or delete. Triggers reject update and delete even for the table owner. Sales and returns are also insert-only. A correction is a new reversing row, not an edit. Nothing cascades a delete onto financial rows.
+
+## What is intentionally off
+
+`AI_ENABLED`, `SMS_ENABLED`, and `PAYMENTS_ENABLED` must be `false`. The process exits if any of them is `true`. There is no code that calls an AI, SMS, or payment provider. bKash, Nagad, and card on a sale are labels typed by the cashier.

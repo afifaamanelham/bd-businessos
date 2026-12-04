@@ -1,0 +1,6 @@
+dist
+node_modules
+coverage
+.pgdata
+pnpm-lock.yaml
+packages/db/prisma/migrations
