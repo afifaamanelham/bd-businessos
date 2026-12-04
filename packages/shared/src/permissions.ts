@@ -9,7 +9,8 @@
  * MANAGER     day-to-day running: products, stock, sales, returns, customers.
  *             Can reset a cashier's password, but cannot change roles.
  * STAFF       cashier. Can sell, look up products and customers, and take a
- *             due payment. Cannot change prices, stock, or staff.
+ *             due payment. Cannot change prices, stock, or staff, and cannot
+ *             see cost or profit.
  * ACCOUNTANT  can see reports, customers, and dues, and can record a payment.
  *             Cannot sell or change products.
  *
@@ -41,6 +42,7 @@ export const PERMISSIONS = [
   'members.resetPassword',
   'settings.manage',
   'audit.view',
+  'costs.view',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -62,6 +64,7 @@ const MANAGER = new Set<Permission>([
   'payments.receive',
   'members.view',
   'members.resetPassword',
+  'costs.view',
 ]);
 
 const STAFF = new Set<Permission>([
@@ -83,6 +86,7 @@ const ACCOUNTANT = new Set<Permission>([
   'customers.view',
   'customers.manage',
   'payments.receive',
+  'costs.view',
 ]);
 
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {

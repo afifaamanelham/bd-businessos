@@ -9,6 +9,8 @@ describe('permission matrix', () => {
     expect(hasPermission('STAFF', 'products.manage')).toBe(false);
     expect(hasPermission('STAFF', 'inventory.adjust')).toBe(false);
     expect(hasPermission('STAFF', 'members.view')).toBe(false);
+    expect(hasPermission('STAFF', 'costs.view')).toBe(false);
+    expect(hasPermission('OWNER', 'costs.view')).toBe(true);
   });
 
   it('lets a manager run the shop but not change who owns it', () => {
@@ -17,6 +19,7 @@ describe('permission matrix', () => {
     expect(hasPermission('MANAGER', 'members.manage')).toBe(false);
     expect(hasPermission('MANAGER', 'settings.manage')).toBe(false);
     expect(hasPermission('MANAGER', 'audit.view')).toBe(false);
+    expect(hasPermission('MANAGER', 'costs.view')).toBe(true);
   });
 
   it('lets an accountant see money but not sell', () => {
@@ -24,6 +27,7 @@ describe('permission matrix', () => {
     expect(hasPermission('ACCOUNTANT', 'payments.receive')).toBe(true);
     expect(hasPermission('ACCOUNTANT', 'sales.create')).toBe(false);
     expect(hasPermission('ACCOUNTANT', 'products.manage')).toBe(false);
+    expect(hasPermission('ACCOUNTANT', 'costs.view')).toBe(true);
   });
 
   it('returns every permission the role actually has', () => {

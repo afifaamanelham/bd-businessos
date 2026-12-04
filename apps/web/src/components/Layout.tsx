@@ -5,6 +5,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useMe } from '../auth.js';
 import { Toaster } from './toast.js';
 import { api, signOut } from '../lib/api.js';
+import { errorText } from '../lib/text.js';
 
 const links = [
   { to: '/', key: 'nav.dashboard', permission: 'dashboard.view' },
@@ -24,6 +25,8 @@ export function Layout() {
   const { me, refresh } = useMe();
   const queryClient = useQueryClient();
   const [more, setMore] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+  const [leaving, setLeaving] = useState(false);
   const allowed = links.filter((link) => me?.permissions.includes(link.permission));
   const bottom = allowed.filter((link) =>
     ['/', '/pos', '/products', '/customers'].includes(link.to),
@@ -99,13 +102,23 @@ export function Layout() {
             </button>
             <button
               type="button"
-              className="text-sm text-slate-600 underline"
-              onClick={() => signOut()}
+              className="text-sm text-slate-600 underline disabled:opacity-50"
+              disabled={leaving}
+              onClick={() => {
+                if (leaving) return;
+                setLeaving(true);
+                setLogoutError('');
+                void signOut().catch((error: unknown) => {
+                  setLogoutError(errorText(error, t));
+                  setLeaving(false);
+                });
+              }}
             >
               {t('nav.logout')}
             </button>
           </div>
         </header>
+        {logoutError ? <p className="bg-red-50 px-4 py-2 text-sm text-red-700">{logoutError}</p> : null}
         <main className="px-4 py-4 pb-24 md:pb-6">
           <Outlet />
         </main>

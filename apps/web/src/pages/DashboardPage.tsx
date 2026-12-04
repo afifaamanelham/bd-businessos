@@ -9,7 +9,7 @@ import { localName } from '../lib/text.js';
 interface Dashboard {
   today: {
     salesTotalPoisha: number;
-    grossProfitPoisha: number;
+    grossProfitPoisha?: number;
     salesCount: number;
     itemsSold: number;
   };
@@ -48,7 +48,9 @@ export function DashboardPage() {
     [t('dashboard.sales'), money(data.today.salesTotalPoisha, i18n.language)],
     [t('dashboard.count'), num(data.today.salesCount, i18n.language)],
     [t('dashboard.items'), num(data.today.itemsSold, i18n.language)],
-    [t('dashboard.profit'), money(data.today.grossProfitPoisha, i18n.language)],
+    ...(data.today.grossProfitPoisha === undefined
+      ? []
+      : [[t('dashboard.profit'), money(data.today.grossProfitPoisha, i18n.language)]]),
     [t('dashboard.dues'), money(data.customerDuesPoisha, i18n.language)],
     [t('dashboard.lowStock'), num(data.lowStockCount, i18n.language)],
   ];

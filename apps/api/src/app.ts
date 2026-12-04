@@ -50,6 +50,9 @@ export function createApp(options?: { loginRateMax?: number }): express.Express 
 
   app.use('/api/auth', authRouter(options?.loginRateMax));
   app.use('/api', shopRouter());
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'That page was not found.' } });
+  });
   app.use(errorHandler);
   return app;
 }

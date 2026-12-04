@@ -223,9 +223,10 @@ export async function login(input: {
 
   // One active login. Signing in here signs out every older session for this person.
   // Password changes and reset links also delete every session (see the SQL functions).
-  await getPrisma().$queryRaw`
-    SELECT app_private.delete_user_sessions(CAST(${user.user_id} AS uuid))
-  `;
+  // The function only deletes sessions for the person named in the shop setting.
+  await withUser(user.user_id, (tx) =>
+    tx.$queryRaw`SELECT app_private.delete_user_sessions(CAST(${user.user_id} AS uuid))`,
+  );
 
   const businesses = await businessesFor(user.user_id);
   // No active shop: do not open a session. Same message as a bad password,

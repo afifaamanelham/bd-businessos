@@ -17,7 +17,7 @@ export function SummaryPage() {
       salesTotalPoisha: number;
       salesCount: number;
       itemsSold: number;
-      grossProfitPoisha: number;
+      grossProfitPoisha?: number;
       customerDuesPoisha: number;
       note: string;
       topProducts: Array<{ id: string; name: string; nameBn: string | null; quantity: number }>;
@@ -42,7 +42,9 @@ export function SummaryPage() {
             <div className="flex justify-between"><dt>{t('dashboard.sales')}</dt><dd>{money(data.salesTotalPoisha, i18n.language)}</dd></div>
             <div className="flex justify-between"><dt>{t('dashboard.count')}</dt><dd>{data.salesCount}</dd></div>
             <div className="flex justify-between"><dt>{t('dashboard.items')}</dt><dd>{data.itemsSold}</dd></div>
-            <div className="flex justify-between"><dt>{t('dashboard.profit')}</dt><dd>{money(data.grossProfitPoisha, i18n.language)}</dd></div>
+            {data.grossProfitPoisha === undefined ? null : (
+              <div className="flex justify-between"><dt>{t('dashboard.profit')}</dt><dd>{money(data.grossProfitPoisha, i18n.language)}</dd></div>
+            )}
             <div className="flex justify-between"><dt>{t('dashboard.dues')}</dt><dd>{money(data.customerDuesPoisha, i18n.language)}</dd></div>
           </dl>
         ) : (

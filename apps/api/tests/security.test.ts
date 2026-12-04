@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -363,5 +364,181 @@ describe('security fixes', () => {
     const real = await owner.get('/api/summary?date=2026-12-04');
     expect(real.status).toBe(200);
     expect(real.body.date).toBe('2026-12-04');
+  });
+
+  it('ends the session only when logout sends a fresh csrf token', async () => {
+    const agent = request.agent(app);
+    const created = await registerOwner(agent, await csrfOf(agent), {
+      phone: '01731000031',
+      businessName: 'Logout Shop',
+    });
+    const cookie = cookieHeader(created);
+    const blocked = await request(app).post('/api/auth/logout').set('Cookie', cookie);
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('CSRF');
+    expect((await request(app).get('/api/auth/me').set('Cookie', cookie)).status).toBe(200);
+
+    const csrf = await request(app).get('/api/auth/csrf').set('Cookie', cookie);
+    expect(csrf.body.csrfToken).toBe(created.body.csrfToken);
+    const out = await request(app)
+      .post('/api/auth/logout')
+      .set('Cookie', cookie)
+      .set('x-csrf-token', csrf.body.csrfToken as string);
+    expect(out.status).toBe(204);
+    expect(JSON.stringify(out.headers['set-cookie'] ?? '')).toContain('bdbos_session=');
+    expect((await request(app).get('/api/auth/me').set('Cookie', cookie)).status).toBe(401);
+  });
+
+  it('hides cost and profit from a cashier and keeps them for the owner and manager', async () => {
+    const agent = request.agent(app);
+    const created = await registerOwner(agent, await csrfOf(agent), {
+      phone: '01731000041',
+      businessName: 'Cost Shop',
+    });
+    const owner = authed(cookieHeader(created), created.body.csrfToken as string);
+    const product = await owner.post('/api/products').send({
+      name: 'Cost Kurti',
+      basePricePoisha: 150000,
+      sizes: ['M'],
+      colours: ['Red'],
+      defaultCostPoisha: 80000,
+    });
+    expect(product.status).toBe(201);
+    const productId = product.body.product.id as string;
+    const variantId = product.body.product.variants[0].id as string;
+    expect(product.body.product.variants[0].costPricePoisha).toBe(80000);
+    await owner.post('/api/inventory/adjustments').send({
+      variantId,
+      type: 'OPENING',
+      quantity: 2,
+      unitCostPoisha: 80000,
+      reason: 'Opening',
+    });
+
+    const manager = await owner.post('/api/members').send({
+      name: 'Manager',
+      phone: '01731000042',
+      role: 'MANAGER',
+      temporaryPassword: 'TempPass!123',
+    });
+    expect(manager.status).toBe(201);
+    const cashier = await owner.post('/api/members').send({
+      name: 'Cashier',
+      phone: '01731000043',
+      role: 'STAFF',
+      temporaryPassword: 'TempPass!123',
+    });
+    expect(cashier.status).toBe(201);
+
+    const managerAgent = request.agent(app);
+    const managerLogin = await login(managerAgent, await csrfOf(managerAgent), '01731000042', 'TempPass!123');
+    const managerHttp = authed(cookieHeader(managerLogin), managerLogin.body.csrfToken as string);
+    const managerProduct = await managerHttp.get(`/api/products/${productId}`);
+    expect(managerProduct.body.product.variants[0].costPricePoisha).toBe(80000);
+
+    const cashierAgent = request.agent(app);
+    const cashierLogin = await login(cashierAgent, await csrfOf(cashierAgent), '01731000043', 'TempPass!123');
+    const cashierHttp = authed(cookieHeader(cashierLogin), cashierLogin.body.csrfToken as string);
+    const hidden = await cashierHttp.get(`/api/products/${productId}`);
+    expect(hidden.status).toBe(200);
+    const hiddenJson = JSON.stringify(hidden.body);
+    expect(hiddenJson).not.toMatch(/costPricePoisha|averageCostPoisha|unitCostPoisha|grossProfitPoisha/);
+
+    const variants = await cashierHttp.get('/api/variants?q=Cost');
+    expect(JSON.stringify(variants.body)).not.toMatch(/costPricePoisha|averageCostPoisha/);
+
+    const sale = await cashierHttp.post('/api/sales').send({
+      idempotencyKey: randomUUID(),
+      items: [{ variantId, quantity: 1 }],
+      paymentMethod: 'CASH',
+      paidPoisha: 150000,
+    });
+    expect(sale.status).toBe(201);
+    expect(JSON.stringify(sale.body)).not.toMatch(/unitCostPoisha|grossProfitPoisha/);
+    const ownerSale = await owner.get(`/api/sales/${sale.body.sale.id}`);
+    expect(ownerSale.body.sale.items[0].unitCostPoisha).toBe(80000);
+    expect(ownerSale.body.sale.grossProfitPoisha).toBeGreaterThan(0);
+
+    const dash = await cashierHttp.get('/api/dashboard');
+    expect(dash.status).toBe(200);
+    expect(dash.body.today.grossProfitPoisha).toBeUndefined();
+    expect(JSON.stringify(dash.body)).not.toMatch(/grossProfitPoisha/);
+    const ownerDash = await owner.get('/api/dashboard');
+    expect(typeof ownerDash.body.today.grossProfitPoisha).toBe('number');
+
+    const history = await cashierHttp.get(`/api/variants/${variantId}/stock`);
+    expect(history.status).toBe(200);
+    expect(JSON.stringify(history.body)).not.toMatch(/unitCostPoisha|averageCostPoisha/);
+  });
+
+  it('answers an unknown api path with json, not an html page', async () => {
+    const agent = request.agent(app);
+    const created = await registerOwner(agent, await csrfOf(agent), {
+      phone: '01731000051',
+      businessName: 'Missing Shop',
+    });
+    const owner = authed(cookieHeader(created), created.body.csrfToken as string);
+    const missing = await owner.get('/api/members/not-a-uuid');
+    expect(missing.status).toBe(404);
+    expect(missing.headers['content-type']).toMatch(/json/);
+    expect(missing.body.error.code).toBe('NOT_FOUND');
+    expect(JSON.stringify(missing.body)).not.toMatch(/<html|Cannot GET/i);
+    const gone = await owner.get('/api/does-not-exist');
+    expect(gone.status).toBe(404);
+    expect(gone.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('refuses to revoke another shop when the database role is app_user', async () => {
+    const shopA = request.agent(app);
+    const createdA = await registerOwner(shopA, await csrfOf(shopA), {
+      phone: '01731000061',
+      businessName: 'Revoke A',
+    });
+    const ownerA = authed(cookieHeader(createdA), createdA.body.csrfToken as string);
+    const added = await ownerA.post('/api/members').send({
+      name: 'Revoke Staff',
+      phone: '01531000061',
+      role: 'STAFF',
+      temporaryPassword: 'TempPass!123',
+    });
+    expect(added.status).toBe(201);
+    const staffAgent = request.agent(app);
+    const staffLogin = await login(staffAgent, await csrfOf(staffAgent), '01531000061', 'TempPass!123');
+    const staffUserId = staffLogin.body.user.id as string;
+
+    const shopB = request.agent(app);
+    const createdB = await registerOwner(shopB, await csrfOf(shopB), {
+      phone: '01731000062',
+      businessName: 'Revoke B',
+    });
+    const ownerBId = createdB.body.user.id as string;
+    const businessA = createdA.body.business.id as string;
+
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    try {
+      await db.query('BEGIN');
+      await expect(
+        db.query(`SELECT app_private.revoke_shop_access($1::uuid, $2::uuid)`, [staffUserId, businessA]),
+      ).rejects.toThrow(/forbidden/i);
+      await db.query('ROLLBACK');
+
+      await db.query('BEGIN');
+      await expect(db.query(`SELECT app_private.delete_user_sessions($1::uuid)`, [staffUserId])).rejects.toThrow(
+        /forbidden/i,
+      );
+      await db.query('ROLLBACK');
+
+      await db.query('BEGIN');
+      await db.query(`SELECT set_config('app.current_user_id', $1, true)`, [ownerBId]);
+      await expect(
+        db.query(`SELECT app_private.revoke_shop_access($1::uuid, $2::uuid)`, [staffUserId, businessA]),
+      ).rejects.toThrow(/forbidden/i);
+      await db.query('ROLLBACK');
+    } finally {
+      await db.end();
+    }
+
+    expect((await request(app).get('/api/auth/me').set('Cookie', cookieHeader(staffLogin))).status).toBe(200);
   });
 });

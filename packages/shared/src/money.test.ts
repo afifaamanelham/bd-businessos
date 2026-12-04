@@ -27,6 +27,17 @@ describe('computeCart', () => {
   it('splits an order discount across lines without losing a poisha', () => {
     const shares = allocateOrderDiscount([100, 200, 300], 10);
     expect(shares.reduce((sum, value) => sum + value, 0)).toBe(10);
+    expect(shares.every((share, index) => share <= [100, 200, 300][index]!)).toBe(true);
+  });
+
+  it('never gives one line more discount than that line is worth', () => {
+    expect(allocateOrderDiscount([1, 1, 1], 2)).toEqual([1, 1, 0]);
+    expect(allocateOrderDiscount([5], 5)).toEqual([5]);
+    expect(allocateOrderDiscount([4, 1], 5)).toEqual([4, 1]);
+    expect(allocateOrderDiscount([1, 1, 1], 0)).toEqual([0, 0, 0]);
+    const shares = allocateOrderDiscount([3, 3, 3], 5);
+    expect(shares.reduce((sum, value) => sum + value, 0)).toBe(5);
+    expect(shares.every((share) => share <= 3)).toBe(true);
   });
 
   it('computes due, change, and profit from the cost snapshot', () => {

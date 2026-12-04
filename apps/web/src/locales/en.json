@@ -231,6 +231,7 @@
     "CUSTOMER_REQUIRED": "Choose a customer for a due sale.",
     "OVERPAY": "That is more than the customer owes.",
     "RATE_LIMITED": "Too many attempts. Please wait and try again.",
-    "ERROR": "Something went wrong."
+    "ERROR": "Something went wrong.",
+    "LOGOUT_FAILED": "Could not sign out. You are still signed in."
   }
 }

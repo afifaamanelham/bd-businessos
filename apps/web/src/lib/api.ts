@@ -78,17 +78,27 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 }
 
 /**
- * Start logout, then leave the shop immediately.
- * The request is allowed to fail. The screen does not wait for it.
+ * End the session on the server, then leave the shop.
+ * After a refresh the in-memory token is gone, so this always loads a new one.
+ * The shop stays on screen until the server answers 204.
  */
-export function signOut(): void {
-  const headers = new Headers();
-  if (csrfToken) headers.set('x-csrf-token', csrfToken);
-  const pending = fetch('/api/auth/logout', {
+export async function signOut(): Promise<void> {
+  csrfToken = null;
+  const token = await ensureCsrf();
+  const response = await fetch('/api/auth/logout', {
     method: 'POST',
     credentials: 'include',
-    headers,
+    headers: { 'x-csrf-token': token },
   });
+  if (response.status !== 204) {
+    const body = (await response.json().catch(() => ({}))) as {
+      error?: { code?: string; message?: string };
+    };
+    throw new ApiError(
+      response.status,
+      body.error?.code ?? 'LOGOUT_FAILED',
+      body.error?.message ?? 'Could not sign out.',
+    );
+  }
   forceSignOut();
-  void pending.catch(() => undefined);
 }

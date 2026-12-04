@@ -69,6 +69,10 @@ Logging out deletes that session. Changing a password, using a recovery code, or
 
 Turning someone off in one shop deletes sessions that were using that shop, including a session that had not picked a shop. A session already open on a different shop stays, and that person can keep working there. They cannot switch back into the shop that turned them off. If it was their only shop, every session is deleted and a new login is refused. Turning them back on lets them sign in again. Every request checks that the session's shop membership is still active. If it is not, the API returns 401 and the screen goes to the sign-in page.
 
+`delete_user_sessions` only runs for the person named in `app.current_user_id`. `revoke_shop_access` only runs when that person is an owner of the shop in the call. A raw query as `app_user`, with no user set, cannot end someone else's session.
+
+Cashiers do not receive cost or profit. The API removes `costPricePoisha`, `averageCostPoisha`, `unitCostPoisha`, and `grossProfitPoisha` unless the role has `costs.view` (owner, manager, and accountant).
+
 Cookie requests that change data must send the `x-csrf-token` header. The token comes from `GET /api/auth/csrf` (before login) or from the login response (after login).
 
 ## Staff passwords

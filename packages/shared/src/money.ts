@@ -70,20 +70,29 @@ export interface CartResult {
  */
 export function allocateOrderDiscount(lineTotals: number[], orderDiscountPoisha: number): number[] {
   const subtotal = lineTotals.reduce((sum, value) => sum + value, 0);
-  if (orderDiscountPoisha === 0 || subtotal === 0) return lineTotals.map(() => 0);
+  if (orderDiscountPoisha <= 0 || subtotal <= 0) return lineTotals.map(() => 0);
 
-  const shares = lineTotals.map((lineTotal) =>
-    Math.floor((orderDiscountPoisha * lineTotal) / subtotal),
-  );
+  const discount = Math.min(orderDiscountPoisha, subtotal);
+  const shares = lineTotals.map((lineTotal) => Math.floor((discount * lineTotal) / subtotal));
   let used = shares.reduce((sum, value) => sum + value, 0);
-  let index = 0;
-  for (let i = 1; i < lineTotals.length; i += 1) {
-    if (lineTotals[i]! > lineTotals[index]!) index = i;
-  }
-  // The remainder is smaller than the number of lines, so this loop is short.
-  while (used < orderDiscountPoisha) {
-    shares[index] = (shares[index] ?? 0) + 1;
-    used += 1;
+  // Largest line first. Ties keep the earlier line so the split is stable.
+  const order = lineTotals
+    .map((_, index) => index)
+    .sort((left, right) => lineTotals[right]! - lineTotals[left]! || left - right);
+  let start = 0;
+  while (used < discount) {
+    let placed = false;
+    for (let step = 0; step < order.length; step += 1) {
+      const index = order[(start + step) % order.length]!;
+      if ((shares[index] ?? 0) < lineTotals[index]!) {
+        shares[index] = (shares[index] ?? 0) + 1;
+        used += 1;
+        start = (start + step + 1) % order.length;
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) break;
   }
   return shares;
 }

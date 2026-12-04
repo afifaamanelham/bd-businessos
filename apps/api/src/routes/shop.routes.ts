@@ -14,6 +14,7 @@ import {
   updateMemberSchema,
   updateProductSchema,
   updateVariantSchema,
+  hasPermission,
   isRealDateKey,
   uuidSchema,
 } from '@bd/shared';
@@ -35,9 +36,37 @@ const productListQuery = z.object({
   active: z.enum(['0', '1']).optional(),
 });
 
+const HIDDEN_MONEY_KEYS = new Set([
+  'costPricePoisha',
+  'averageCostPoisha',
+  'unitCostPoisha',
+  'grossProfitPoisha',
+]);
+
+/** Cashiers can sell without learning what the shop paid. */
+function omitRestrictedMoney(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(omitRestrictedMoney);
+  if (value instanceof Date || value === null || typeof value !== 'object') return value;
+  const copy: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (HIDDEN_MONEY_KEYS.has(key)) continue;
+    copy[key] = omitRestrictedMoney(item);
+  }
+  return copy;
+}
+
 export function shopRouter(): Router {
   const router = Router();
   router.use(requireBusiness);
+  router.use((req, res, next) => {
+    if (req.auth?.role && hasPermission(req.auth.role, 'costs.view')) {
+      next();
+      return;
+    }
+    const send = res.json.bind(res);
+    res.json = (body) => send(omitRestrictedMoney(body));
+    next();
+  });
   router.param('id', (req, _res, next, value) => {
     if (!uuidSchema.safeParse(value).success) {
       next(new AppError(400, 'VALIDATION', 'That id is not valid.'));
