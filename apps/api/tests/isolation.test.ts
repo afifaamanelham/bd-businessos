@@ -118,12 +118,18 @@ describe('tenant isolation', () => {
     const admin = new pg.Client({ connectionString: adminUrl });
     await admin.connect();
     try {
-      await admin.query(
+      // The table owner no longer bypasses row level security. With the shop
+      // selected, the row is visible and the append-only trigger still rejects
+      // the change. Without a shop, the same statement would touch zero rows.
+      // The setting is session-level so a rejected statement does not hide it.
+      await admin.query(`SELECT set_config('app.current_business_id', $1, false)`, [businessA]);
+      const inserted = await admin.query(
         `INSERT INTO stock_movements (business_id, variant_id, type, quantity, reason)
          SELECT business_id, id, 'ADJUSTMENT', 1, 'trigger check'
          FROM product_variants WHERE business_id = $1 LIMIT 1`,
         [businessA],
       );
+      expect(inserted.rowCount).toBe(1);
       await expect(admin.query('UPDATE stock_movements SET quantity = 2')).rejects.toThrow(
         /append-only/i,
       );
@@ -209,5 +215,43 @@ describe('tenant isolation', () => {
     }
     expect(added.status).toBe(201);
     expect(staff.status).toBe(200);
+  });
+
+  it('does not let app_migrator bypass shop rules when no shop is selected', async () => {
+    const shop = request.agent(app);
+    const created = await registerOwner(shop, await csrfOf(shop), {
+      phone: '01770000021',
+      businessName: 'Migrator Probe',
+    });
+    const product = await shop
+      .post('/api/products')
+      .set('x-csrf-token', created.body.csrfToken)
+      .send({
+        name: 'Hidden From Migrator',
+        basePricePoisha: 1000,
+        sizes: ['Free'],
+        colours: ['Red'],
+        defaultCostPoisha: 100,
+      });
+    expect(product.status).toBe(201);
+
+    const migrator = new pg.Client({ connectionString: process.env.TEST_MIGRATE_DATABASE_URL });
+    await migrator.connect();
+    try {
+      const role = await migrator.query(
+        `SELECT rolname, rolbypassrls, rolsuper FROM pg_roles WHERE rolname = current_user`,
+      );
+      expect(role.rows[0].rolname).toBe('app_migrator');
+      expect(role.rows[0].rolbypassrls).toBe(false);
+      expect(role.rows[0].rolsuper).toBe(false);
+      const products = await migrator.query('SELECT id FROM products');
+      expect(products.rows).toHaveLength(0);
+      const sales = await migrator.query('SELECT id FROM sales');
+      expect(sales.rows).toHaveLength(0);
+      const users = await migrator.query('SELECT id FROM users');
+      expect(users.rows.length).toBeGreaterThan(0);
+    } finally {
+      await migrator.end();
+    }
   });
 });

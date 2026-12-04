@@ -134,13 +134,39 @@ describe('shop flows', () => {
 
     const replay = await owner.http.post('/api/sales').send({
       idempotencyKey: key,
-      items: [{ variantId, quantity: 1 }],
+      items: [{ variantId, quantity: 1, discountPoisha: 5000 }],
+      orderDiscountPoisha: 0,
       paymentMethod: 'CASH',
-      paidPoisha: 145000,
+      paidPoisha: 200000,
     });
     expect(replay.status).toBe(200);
     expect(replay.body.replayed).toBe(true);
     expect(replay.body.sale.id).toBe(first.body.sale.id);
+
+    const changedQuantity = await owner.http.post('/api/sales').send({
+      idempotencyKey: key,
+      items: [{ variantId, quantity: 3, discountPoisha: 5000 }],
+      paymentMethod: 'CASH',
+      paidPoisha: 200000,
+    });
+    expect(changedQuantity.status).toBe(409);
+    expect(changedQuantity.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+    const changedMethod = await owner.http.post('/api/sales').send({
+      idempotencyKey: key,
+      items: [{ variantId, quantity: 1, discountPoisha: 5000 }],
+      paymentMethod: 'CARD',
+      paidPoisha: 200000,
+    });
+    expect(changedMethod.status).toBe(409);
+
+    const changedPaid = await owner.http.post('/api/sales').send({
+      idempotencyKey: key,
+      items: [{ variantId, quantity: 1, discountPoisha: 5000 }],
+      paymentMethod: 'CASH',
+      paidPoisha: 1,
+    });
+    expect(changedPaid.status).toBe(409);
 
     const second = await owner.http.post('/api/sales').send({
       idempotencyKey: randomUUID(),

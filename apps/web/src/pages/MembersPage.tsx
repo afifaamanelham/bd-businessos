@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCan } from '../auth.js';
-import { Button, Field, Panel, inputClass } from '../components/ui.js';
+import { Button, Field, Panel, Status, inputClass } from '../components/ui.js';
 import { api } from '../lib/api.js';
 import { errorText } from '../lib/text.js';
 
@@ -56,9 +56,19 @@ export function MembersPage() {
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">{t('members.title')}</h1>
       {secret ? <p className="rounded-lg bg-amber-50 p-3 text-sm">{secret}</p> : null}
+      {query.isError ? (
+        <Status
+          state="error"
+          error={errorText(query.error, t)}
+          loading={t('common.loading')}
+          empty={t('common.empty')}
+          retry={t('common.retry')}
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
       <Panel>
-        <ul className="divide-y">
-          {(query.data?.members ?? []).map((member) => (
+          <ul className="divide-y">
+          {(query.isError ? [] : (query.data?.members ?? [])).map((member) => (
             <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <span>
                 {member.name} · {member.phone}

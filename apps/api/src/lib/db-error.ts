@@ -14,15 +14,6 @@ export function isUniqueViolation(error: unknown): boolean {
   return codeOf(error) === 'P2002' || errorText(error).includes('23505');
 }
 
-export function isIdempotencyViolation(error: unknown): boolean {
-  if (!isUniqueViolation(error)) return errorText(error).includes('sales_idempotency');
-  const meta =
-    typeof error === 'object' && error !== null && 'meta' in error
-      ? JSON.stringify((error as { meta: unknown }).meta ?? {})
-      : '';
-  return meta.includes('idempotency') || errorText(error).includes('idempotency');
-}
-
 export function dbMessageIncludes(error: unknown, snippet: string): boolean {
   return errorText(error).includes(snippet);
 }

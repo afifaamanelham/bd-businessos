@@ -40,7 +40,9 @@ pnpm db:embedded
 
 The first run downloads Postgres. It listens on port 5432.
 
-3. In a second window, install, create the database roles, and load the tables.
+3. In a second window, install, create the database roles, build, and load the demo shops.
+
+A clean install does not build the database package yet. `pnpm db:seed` builds it before loading demo data. Do not skip that step.
 
 ```powershell
 pnpm install
@@ -141,7 +143,7 @@ These are left for later. They are not pretending to work.
 
 A free-tier sketch, when you are ready:
 
-1. **Database:** Neon free Postgres. Create the three roles yourself (`app_migrator` needs `BYPASSRLS`; Neon must allow that). Run `pnpm db:setup` against that host. Use the **direct** connection string, not the pooled one, so the shop setting stays inside one transaction.
+1. **Database:** Neon free Postgres. Create the three roles yourself. `app_migrator` must be `NOSUPERUSER` and `NOBYPASSRLS`. Run `pnpm db:setup` against that host. Use the **direct** connection string, not the pooled one, so the shop setting stays inside one transaction.
 2. **API:** a free web service such as Render. Set `DATABASE_URL` to the `app_user` URL, `NODE_ENV=production`, `AI_ENABLED=false`, `SMS_ENABLED=false`, `PAYMENTS_ENABLED=false`, and `WEB_ORIGIN` to the website address. Free services sleep when idle, so the first request can be slow.
 3. **Website:** a free static host. Build with `pnpm --filter @bd/web build` and publish the `apps/web/dist` folder. Point it at the API. If the site and API are on different hosts, set `COOKIE_SAMESITE=none` and serve both with HTTPS.
 

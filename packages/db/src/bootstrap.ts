@@ -7,8 +7,8 @@ const DATABASES = ['businessos', 'businessos_test'] as const;
  * Create the three database roles and the two databases.
  * Safe to run more than once.
  *
- * app_migrator has BYPASSRLS on purpose. It owns the tables and the small set of
- * security-definer functions used before a shop is chosen (login, registration).
+ * app_migrator does not bypass row level security. Login functions are
+ * security definer and are allowed by policies on the login tables only.
  * The API must never connect as this role. See SECURITY.md.
  */
 export async function bootstrap(): Promise<void> {
@@ -29,7 +29,7 @@ export async function bootstrap(): Promise<void> {
       admin,
       'app_migrator',
       migratorPassword,
-      'NOSUPERUSER BYPASSRLS CREATEDB NOCREATEROLE',
+      'NOSUPERUSER NOBYPASSRLS CREATEDB NOCREATEROLE',
     );
     await ensureRole(
       admin,

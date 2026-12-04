@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import {
   categorySchema,
   createMemberSchema,
@@ -13,7 +14,9 @@ import {
   updateMemberSchema,
   updateProductSchema,
   updateVariantSchema,
+  uuidSchema,
 } from '@bd/shared';
+import { AppError } from '../errors.js';
 import { asyncRoute, validateBody } from '../http.js';
 import { actorFrom, requireBusiness, requirePermission } from '../middleware/security.js';
 import { readBusiness } from '../services/auth.service.js';
@@ -25,9 +28,23 @@ import * as sales from '../services/sale.service.js';
 import * as stock from '../services/stock.service.js';
 import { config } from '../config.js';
 
+const productListQuery = z.object({
+  q: z.string().max(200).optional(),
+  categoryId: uuidSchema.optional(),
+  active: z.enum(['0', '1']).optional(),
+});
+
 export function shopRouter(): Router {
   const router = Router();
   router.use(requireBusiness);
+  router.param('id', (req, _res, next, value) => {
+    if (!uuidSchema.safeParse(value).success) {
+      next(new AppError(400, 'VALIDATION', 'That id is not valid.'));
+      return;
+    }
+    void req;
+    next();
+  });
 
   router.get('/dashboard', requirePermission('dashboard.view'), asyncRoute(async (req, res) => {
     res.json(await reports.dashboard(actorFrom(req)));
@@ -35,6 +52,9 @@ export function shopRouter(): Router {
 
   router.get('/summary', requirePermission('reports.view'), asyncRoute(async (req, res) => {
     const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+    if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new AppError(400, 'VALIDATION', 'Use a date like 2026-12-04.');
+    }
     const today = new Date();
     const fallback = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Dhaka',
@@ -72,10 +92,15 @@ export function shopRouter(): Router {
   );
 
   router.get('/products', requirePermission('products.view'), asyncRoute(async (req, res) => {
-    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
-    const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined;
-    const active = typeof req.query.active === 'string' ? req.query.active : undefined;
-    res.json({ products: await catalog.listProducts(actorFrom(req), { q, categoryId, active }) });
+    const parsed = productListQuery.safeParse({
+      q: typeof req.query.q === 'string' ? req.query.q : undefined,
+      categoryId: typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined,
+      active: typeof req.query.active === 'string' ? req.query.active : undefined,
+    });
+    if (!parsed.success) {
+      throw new AppError(400, 'VALIDATION', 'Please check the form and try again.', parsed.error.flatten());
+    }
+    res.json({ products: await catalog.listProducts(actorFrom(req), parsed.data) });
   }));
   router.post(
     '/products',
@@ -109,8 +134,13 @@ export function shopRouter(): Router {
     }),
   );
   router.get('/variants', requirePermission('products.view'), asyncRoute(async (req, res) => {
-    const q = typeof req.query.q === 'string' ? req.query.q : '';
-    res.json({ variants: await catalog.searchVariants(actorFrom(req), q) });
+    const parsed = z.object({ q: z.string().max(200) }).safeParse({
+      q: typeof req.query.q === 'string' ? req.query.q : '',
+    });
+    if (!parsed.success) {
+      throw new AppError(400, 'VALIDATION', 'Please check the form and try again.', parsed.error.flatten());
+    }
+    res.json({ variants: await catalog.searchVariants(actorFrom(req), parsed.data.q) });
   }));
 
   router.get('/inventory/low-stock', requirePermission('inventory.view'), asyncRoute(async (req, res) => {
@@ -153,7 +183,11 @@ export function shopRouter(): Router {
   );
 
   router.get('/customers', requirePermission('customers.view'), asyncRoute(async (req, res) => {
-    res.json({ customers: await customers.listCustomers(actorFrom(req), req.query.dues === '1') });
+    const dues = req.query.dues;
+    if (dues !== undefined && dues !== '0' && dues !== '1') {
+      throw new AppError(400, 'VALIDATION', 'Please check the form and try again.');
+    }
+    res.json({ customers: await customers.listCustomers(actorFrom(req), dues === '1') });
   }));
   router.post(
     '/customers',

@@ -26,6 +26,24 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(err.status).json({ error: { code: err.code, message: err.message } });
     return;
   }
+  if (isParserError(err, 'entity.parse.failed', 400)) {
+    res.status(400).json({
+      error: { code: 'VALIDATION', message: 'The request body is not valid JSON.' },
+    });
+    return;
+  }
+  if (isParserError(err, 'entity.too.large', 413)) {
+    res.status(413).json({
+      error: { code: 'PAYLOAD_TOO_LARGE', message: 'The request is too large.' },
+    });
+    return;
+  }
   console.error(err);
   res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong.' } });
+}
+
+function isParserError(err: unknown, type: string, status: number): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const parsed = err as { type?: string; status?: number; statusCode?: number };
+  return parsed.type === type || parsed.status === status || parsed.statusCode === status;
 }

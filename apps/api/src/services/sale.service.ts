@@ -9,8 +9,9 @@ import {
   type CartLineInput,
 } from '@bd/shared';
 import { writeAudit } from '../lib/audit.js';
-import { isIdempotencyViolation } from '../lib/db-error.js';
+import { isUniqueViolation } from '../lib/db-error.js';
 import type { Actor } from '../types.js';
+import { sha256 } from '../lib/tokens.js';
 import { lockVariant, type LockedVariant } from './stock.service.js';
 
 const saleInclude = {
@@ -52,6 +53,41 @@ function sliceAmount(full: number, alreadyQty: number, returnQty: number, origin
   return Math.floor((full * returnQty) / originalQty);
 }
 
+/**
+ * Fingerprint of the cart the cashier submitted.
+ * Same key plus this hash means "send the original sale again".
+ * Same key plus a different hash is a conflict, not a new sale.
+ * The server price is not part of the hash: the client cannot set it.
+ */
+export function saleRequestFingerprint(input: {
+  customerId?: string | null;
+  items: Array<{ variantId: string; quantity: number; discountPoisha?: number }>;
+  orderDiscountPoisha?: number;
+  paymentMethod: string;
+  paidPoisha: number;
+}): string {
+  const items = input.items
+    .map((item) => ({
+      variantId: item.variantId,
+      quantity: item.quantity,
+      discountPoisha: item.discountPoisha ?? 0,
+    }))
+    .sort((left, right) => {
+      if (left.variantId !== right.variantId) return left.variantId.localeCompare(right.variantId);
+      if (left.quantity !== right.quantity) return left.quantity - right.quantity;
+      return left.discountPoisha - right.discountPoisha;
+    });
+  return sha256(
+    JSON.stringify({
+      items,
+      orderDiscountPoisha: input.orderDiscountPoisha ?? 0,
+      customerId: input.customerId ?? null,
+      paymentMethod: input.paymentMethod,
+      paidPoisha: input.paidPoisha,
+    }),
+  );
+}
+
 async function loadSale(tx: DbTx, saleId: string) {
   return tx.sale.findFirst({ where: { id: saleId }, include: saleInclude });
 }
@@ -88,13 +124,23 @@ export async function createSale(
   options?: { soldAt?: Date },
 ): Promise<{ sale: NonNullable<Awaited<ReturnType<typeof loadSale>>>; replayed: boolean }> {
   const soldAt = options?.soldAt ?? new Date();
+  const fingerprint = saleRequestFingerprint(input);
   try {
     return await withTenant(actor.businessId, actor.userId, async (tx) => {
       const replay = await tx.sale.findFirst({
         where: { idempotencyKey: input.idempotencyKey },
         include: saleInclude,
       });
-      if (replay) return { sale: replay, replayed: true };
+      if (replay) {
+        if (replay.idempotencyFingerprint === fingerprint) {
+          return { sale: replay, replayed: true };
+        }
+        throw new DomainError(
+          'IDEMPOTENCY_CONFLICT',
+          'This sale was already submitted with different details.',
+          409,
+        );
+      }
 
       const business = await tx.business.findFirst({
         where: { id: actor.businessId, deletedAt: null },
@@ -166,6 +212,7 @@ export async function createSale(
           changePoisha: cart.changePoisha,
           grossProfitPoisha: cart.grossProfitPoisha,
           idempotencyKey: input.idempotencyKey,
+          idempotencyFingerprint: fingerprint,
           shopName: business.name,
           shopAddress: business.address,
           shopPhone: business.phone,
@@ -265,11 +312,20 @@ export async function createSale(
     });
   } catch (error) {
     if (error instanceof DomainError) throw error;
-    if (isIdempotencyViolation(error)) {
+    // Prisma does not always name the unique index. Any unique failure is
+    // checked against the key: same cart replays, a different cart conflicts.
+    if (isUniqueViolation(error)) {
       const sale = await withTenant(actor.businessId, actor.userId, (tx) =>
         tx.sale.findFirst({ where: { idempotencyKey: input.idempotencyKey }, include: saleInclude }),
       );
-      if (sale) return { sale, replayed: true };
+      if (sale?.idempotencyFingerprint === fingerprint) return { sale, replayed: true };
+      if (sale) {
+        throw new DomainError(
+          'IDEMPOTENCY_CONFLICT',
+          'This sale was already submitted with different details.',
+          409,
+        );
+      }
     }
     throw error;
   }

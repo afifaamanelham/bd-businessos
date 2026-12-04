@@ -132,16 +132,30 @@ export async function withUser<T>(userId: string, fn: (tx: DbTx) => Promise<T>):
  * Refuse to start if we are connected as a role that can bypass row level security.
  * This is the last line of defence against pointing DATABASE_URL at the migration role.
  */
+export interface AppRoleRow {
+  role_name: string;
+  bypass: boolean;
+  superuser: boolean;
+}
+
+/**
+ * The API may connect only as app_user, and that role must not be a superuser
+ * and must not bypass row level security. A superuser skips the shop rules
+ * even when rolbypassrls is false.
+ */
+export function assertRoleRow(row: AppRoleRow | undefined): void {
+  if (!row || row.role_name !== 'app_user' || row.bypass !== false || row.superuser !== false) {
+    throw new Error(
+      `The API must connect as app_user with NOSUPERUSER and NOBYPASSRLS. Connected as ${row?.role_name ?? 'unknown'} (super=${String(row?.superuser)}, bypass=${String(row?.bypass)}).`,
+    );
+  }
+}
+
 export async function assertAppRole(): Promise<void> {
-  const rows = await getPrisma().$queryRaw<Array<{ role_name: string; bypass: boolean }>>`
-    SELECT rolname AS role_name, rolbypassrls AS bypass
+  const rows = await getPrisma().$queryRaw<AppRoleRow[]>`
+    SELECT rolname AS role_name, rolbypassrls AS bypass, rolsuper AS superuser
     FROM pg_roles
     WHERE rolname = current_user
   `;
-  const row = rows[0];
-  if (!row || row.role_name !== 'app_user' || row.bypass !== false) {
-    throw new Error(
-      `The API must connect as app_user with NOBYPASSRLS. Connected as ${row?.role_name ?? 'unknown'} (bypass=${String(row?.bypass)}).`,
-    );
-  }
+  assertRoleRow(rows[0]);
 }

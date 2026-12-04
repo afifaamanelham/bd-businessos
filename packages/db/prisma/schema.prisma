@@ -245,7 +245,8 @@ model Sale {
   duePoisha            Int      @map("due_poisha")
   changePoisha         Int      @map("change_poisha")
   grossProfitPoisha    Int      @map("gross_profit_poisha")
-  idempotencyKey       String   @map("idempotency_key") @db.Uuid
+  idempotencyKey         String  @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String? @map("idempotency_fingerprint")
   shopName             String   @map("shop_name")
   shopAddress          String?  @map("shop_address")
   shopPhone            String?  @map("shop_phone")

@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMe } from './auth.js';
+import { clearCsrf, setUnauthorizedHandler } from './lib/api.js';
 import { Layout } from './components/Layout.js';
 import { LoginPage, RecoverPage, RegisterPage, ResetPage } from './pages/AuthPages.js';
 import { CustomerDetailPage, CustomersPage } from './pages/CustomersPage.js';
@@ -12,6 +14,23 @@ import { MembersPage } from './pages/MembersPage.js';
 import { PosPage } from './pages/PosPage.js';
 import { ProductDetailPage, ProductFormPage, ProductsPage } from './pages/ProductsPage.js';
 import { InvoicePage, SalesPage } from './pages/SalesPage.js';
+
+const publicPaths = ['/login', '/register', '/recover', '/reset-password'];
+
+function SessionWatcher() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearCsrf();
+      queryClient.clear();
+      if (!publicPaths.some((path) => window.location.pathname.startsWith(path))) {
+        navigate('/login', { replace: true });
+      }
+    });
+  }, [navigate, queryClient]);
+  return null;
+}
 
 function Guard() {
   const { me, loading } = useMe();
@@ -30,7 +49,9 @@ function Guest({ children }: { children: ReactNode }) {
 
 export function App() {
   return (
-    <Routes>
+    <>
+      <SessionWatcher />
+      <Routes>
       <Route
         path="/login"
         element={
@@ -60,5 +81,6 @@ export function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

@@ -8,20 +8,31 @@ import type { Actor } from '../types.js';
 
 export async function listMembers(actor: Actor) {
   return withTenant(actor.businessId, actor.userId, async (tx) => {
+    // Load memberships and people separately. A hidden user row must not
+    // crash the whole list (Prisma treats a required relation as an error).
     const rows = await tx.membership.findMany({
       where: { deletedAt: null },
-      include: { user: true },
       orderBy: { createdAt: 'asc' },
     });
-    return rows.map((row) => ({
-      id: row.id,
-      userId: row.userId,
-      name: row.user.name,
-      phone: row.user.phone,
-      email: row.user.email,
-      role: row.role,
-      active: row.active,
-    }));
+    const users = await tx.user.findMany({
+      where: { id: { in: rows.map((row) => row.userId) }, deletedAt: null },
+    });
+    const byId = new Map(users.map((user) => [user.id, user]));
+    return rows.flatMap((row) => {
+      const user = byId.get(row.userId);
+      if (!user) return [];
+      return [
+        {
+          id: row.id,
+          userId: row.userId,
+          name: user.name,
+          phone: user.phone,
+          email: user.email,
+          role: row.role,
+          active: row.active,
+        },
+      ];
+    });
   });
 }
 
@@ -56,13 +67,14 @@ export async function addMember(
       if (existing && existing.deletedAt === null && existing.active) {
         throw new DomainError('ALREADY_MEMBER', 'This person is already in the shop.');
       }
+      let membershipId = existing?.id;
       if (existing) {
         await tx.membership.updateMany({
           where: { id: existing.id },
           data: { role: input.role, active: true, deletedAt: null },
         });
       } else {
-        await tx.membership.create({
+        const createdMembership = await tx.membership.create({
           data: {
             businessId: actor.businessId,
             userId: row.user_id,
@@ -70,6 +82,7 @@ export async function addMember(
             active: true,
           },
         });
+        membershipId = createdMembership.id;
       }
 
       await writeAudit(tx, {
@@ -84,6 +97,7 @@ export async function addMember(
 
       return {
         userId: row.user_id,
+        membershipId,
         created: row.created,
         temporaryPassword: row.created ? generated : null,
       };

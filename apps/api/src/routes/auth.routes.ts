@@ -45,7 +45,9 @@ function setSession(res: import('express').Response, token: string): void {
 }
 
 function clearSession(res: import('express').Response): void {
+  // Must match setSession. The browser matches a cookie by name, path, and flags.
   res.clearCookie(config.sessionCookie, {
+    httpOnly: true,
     path: '/',
     sameSite: config.sameSite,
     secure: config.secureCookies,

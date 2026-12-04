@@ -10,6 +10,12 @@ export class ApiError extends Error {
 }
 
 let csrfToken: string | null = null;
+let onUnauthorized: (() => void) | null = null;
+
+/** The app sets this so a dead session leaves the shop screen. */
+export function setUnauthorizedHandler(handler: () => void): void {
+  onUnauthorized = handler;
+}
 
 export function rememberCsrf(token: string): void {
   csrfToken = token;
@@ -44,6 +50,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   };
   if (!response.ok) {
     if (response.status === 401 || body.error?.code === 'CSRF') clearCsrf();
+    // Login and "who am I" are allowed to return 401. Other 401s mean the session died.
+    if (response.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
     throw new ApiError(
       response.status,
       body.error?.code ?? 'ERROR',

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCan, useMe } from '../auth.js';
-import { Button, Field, Panel, inputClass } from '../components/ui.js';
+import { Button, Field, Panel, Status, inputClass } from '../components/ui.js';
 import { api } from '../lib/api.js';
 import { money, when } from '../lib/format.js';
 import { errorText, localName } from '../lib/text.js';
@@ -132,6 +132,16 @@ export function AuditPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">{t('audit.title')}</h1>
+      {query.isError ? (
+        <Status
+          state="error"
+          error={errorText(query.error, t)}
+          loading={t('common.loading')}
+          empty={t('common.empty')}
+          retry={t('common.retry')}
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
       <Panel>
         <table className="w-full text-left text-sm">
           <thead>
@@ -143,7 +153,7 @@ export function AuditPage() {
             </tr>
           </thead>
           <tbody>
-            {(query.data?.entries ?? []).map((entry) => (
+            {(query.isError ? [] : (query.data?.entries ?? [])).map((entry) => (
               <tr key={entry.id} className="border-t">
                 <td className="py-2">{when(entry.createdAt, i18n.language)}</td>
                 <td>{entry.user?.name ?? ''}</td>

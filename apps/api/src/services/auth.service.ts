@@ -221,6 +221,12 @@ export async function login(input: {
     SELECT app_private.clear_login_failure(CAST(${user.user_id} AS uuid))
   `;
 
+  // One active login. Signing in here signs out every older session for this person.
+  // Password changes and reset links also delete every session (see the SQL functions).
+  await getPrisma().$queryRaw`
+    SELECT app_private.delete_user_sessions(CAST(${user.user_id} AS uuid))
+  `;
+
   const businesses = await businessesFor(user.user_id);
   const current = businesses[0] ?? null;
   const session = await openSession({

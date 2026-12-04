@@ -9,11 +9,13 @@ Postgres has three roles. The bootstrap script creates them.
 
 | Role | Who uses it | Important limits |
 | --- | --- | --- |
-| `app_migrator` | `pnpm db:migrate` only | Owns the tables. `BYPASSRLS` is on so a few small functions can run before a shop is chosen. The API refuses to start if it is connected as this role. |
-| `app_user` | The API | `NOSUPERUSER`, `NOBYPASSRLS`, not the table owner. This is the role in `DATABASE_URL`. |
+| `app_migrator` | `pnpm db:migrate` only | Owns the tables. `NOBYPASSRLS`. Policies on the login tables let the security-definer functions run. Shop tables still need a shop id. The API refuses to start if it is connected as this role. |
+| `app_user` | The API | `NOSUPERUSER`, `NOBYPASSRLS`, not the table owner. This is the role in `DATABASE_URL`. The API also refuses to start if this role is a superuser. |
 | `ai_reader` | Nobody yet | `SELECT` only, `NOBYPASSRLS`. AI features are not built. |
 
-`app_migrator` has `BYPASSRLS` because login and registration have to read a phone number before any shop is selected. Row level security is forced on the tables, so even the table owner would see nothing without that attribute. The API never uses this role. Treat its password like a production secret.
+`app_migrator` does not bypass row level security. Login, registration, sessions, recovery codes, password resets, and invoice numbers run as that role through security-definer functions. Those functions are allowed by policies that apply only to `app_migrator` on the login tables (`users`, `user_credentials`, `sessions`, `recovery_codes`) and on the few tables those functions also write (`businesses`, `memberships`, `audit_logs`, `password_reset_tokens`, `invoice_counters`).
+
+A direct connection as `app_migrator` with no shop setting still sees zero products, sales, and dues. It can read users, password hashes, and sessions, because login has to. It also owns the tables, so someone with that password can turn row level security off. Treat the migrator password as a full database secret. The API never uses it.
 
 ## How a request is isolated
 
@@ -59,7 +61,11 @@ A failed login always returns "Invalid phone or password." The message is the sa
 
 ## Sessions and CSRF
 
-The session id is a random token stored only as a SHA-256 hash. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` in production. Each login creates a new token. Logging out deletes the row, so the old cookie stops working. Changing a password deletes every session for that person.
+The session id is a random token stored only as a SHA-256 hash. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` in production.
+
+A person has one active login. Signing in deletes that person's older sessions, so a stolen cookie stops working after they sign in again. A shop computer and a phone cannot stay signed in at the same time. Signing in on one signs the other out. That is deliberate for a small shop.
+
+Logging out deletes that session. Changing a password, using a recovery code, or opening a staff reset link deletes every session.
 
 Cookie requests that change data must send the `x-csrf-token` header. The token comes from `GET /api/auth/csrf` (before login) or from the login response (after login).
 

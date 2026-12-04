@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { signOut, useMe } from '../auth.js';
 import { Toaster } from './toast.js';
-import { api } from '../lib/api.js';
+import { api, clearCsrf } from '../lib/api.js';
 
 const links = [
   { to: '/', key: 'nav.dashboard', permission: 'dashboard.view' },
@@ -102,11 +102,15 @@ export function Layout() {
               type="button"
               className="text-sm text-slate-600 underline"
               onClick={() => {
-                void signOut().then(async () => {
-                  queryClient.clear();
-                  await refresh();
-                  navigate('/login');
-                });
+                void (async () => {
+                  try {
+                    await signOut();
+                  } finally {
+                    clearCsrf();
+                    queryClient.clear();
+                    navigate('/login', { replace: true });
+                  }
+                })();
               }}
             >
               {t('nav.logout')}

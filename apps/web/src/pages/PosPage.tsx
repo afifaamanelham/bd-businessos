@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { computeCart } from '@bd/shared';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { toast } from '../components/toast.js';
 import { Button, Field, Panel, inputClass } from '../components/ui.js';
 import { api } from '../lib/api.js';
+import { nextSaleKey } from '../lib/idempotency.js';
 import { money, num } from '../lib/format.js';
 import { takaToPoisha } from '../lib/money.js';
 import { errorText, localName } from '../lib/text.js';
@@ -38,7 +39,25 @@ export function PosPage() {
   const [paid, setPaid] = useState('');
   const [method, setMethod] = useState<'CASH' | 'BKASH' | 'NAGAD' | 'CARD'>('CASH');
   const [customerId, setCustomerId] = useState('');
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState<string>(() => crypto.randomUUID());
+  const cartSignature = JSON.stringify({
+    lines: cart.map((line) => ({
+      id: line.variant.id,
+      quantity: line.quantity,
+      discount: line.discount,
+    })),
+    orderDiscount,
+    paid,
+    method,
+    customerId,
+  });
+  const signatureRef = useRef(cartSignature);
+  // A new cart gets a new key. The same cart keeps its key, so a retry is safe.
+  useEffect(() => {
+    const next = nextSaleKey(signatureRef.current, cartSignature, key, () => crypto.randomUUID());
+    signatureRef.current = next.signature;
+    if (next.key !== key) setKey(next.key);
+  }, [cartSignature, key]);
   const [error, setError] = useState('');
   const [saleId, setSaleId] = useState<string | null>(null);
   const queryClient = useQueryClient();
