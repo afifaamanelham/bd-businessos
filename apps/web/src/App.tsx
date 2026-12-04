@@ -3,7 +3,8 @@ import { useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMe } from './auth.js';
-import { clearCsrf, setUnauthorizedHandler } from './lib/api.js';
+import { clearCsrf } from './lib/api.js';
+import { setSignOutAction } from './lib/session.js';
 import { Layout } from './components/Layout.js';
 import { LoginPage, RecoverPage, RegisterPage, ResetPage } from './pages/AuthPages.js';
 import { CustomerDetailPage, CustomersPage } from './pages/CustomersPage.js';
@@ -21,9 +22,10 @@ function SessionWatcher() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   useEffect(() => {
-    setUnauthorizedHandler(() => {
+    setSignOutAction(() => {
       clearCsrf();
-      queryClient.clear();
+      void queryClient.cancelQueries();
+      queryClient.removeQueries();
       if (!publicPaths.some((path) => window.location.pathname.startsWith(path))) {
         navigate('/login', { replace: true });
       }

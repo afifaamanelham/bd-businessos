@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { DomainError } from '@bd/shared';
+import { DomainError, InvalidDateKeyError } from '@bd/shared';
 
 export class AppError extends Error {
   readonly status: number;
@@ -24,6 +24,10 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   }
   if (err instanceof DomainError) {
     res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    return;
+  }
+  if (err instanceof InvalidDateKeyError) {
+    res.status(400).json({ error: { code: 'DATE', message: err.message } });
     return;
   }
   if (isParserError(err, 'entity.parse.failed', 400)) {

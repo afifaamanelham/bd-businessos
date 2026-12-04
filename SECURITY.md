@@ -57,7 +57,7 @@ These functions in the `app_private` schema do the pre-login work. They run as `
 - use a recovery code or a staff reset link
 - take the next invoice number, after checking the shop setting matches
 
-A failed login always returns "Invalid phone or password." The message is the same when the phone does not exist, the password is wrong, or the account is locked. Five failures lock the account for 15 minutes. The login route is also rate limited per IP.
+A failed login always returns "Invalid phone or password." The message is the same when the phone does not exist, the password is wrong, the account is locked, or the person has no active shop. Five failures lock the account for 15 minutes. The login route is also rate limited per IP.
 
 ## Sessions and CSRF
 
@@ -66,6 +66,8 @@ The session id is a random token stored only as a SHA-256 hash. The cookie is `H
 A person has one active login. Signing in deletes that person's older sessions, so a stolen cookie stops working after they sign in again. A shop computer and a phone cannot stay signed in at the same time. Signing in on one signs the other out. That is deliberate for a small shop.
 
 Logging out deletes that session. Changing a password, using a recovery code, or opening a staff reset link deletes every session.
+
+Turning someone off in one shop deletes sessions that were using that shop, including a session that had not picked a shop. A session already open on a different shop stays, and that person can keep working there. They cannot switch back into the shop that turned them off. If it was their only shop, every session is deleted and a new login is refused. Turning them back on lets them sign in again. Every request checks that the session's shop membership is still active. If it is not, the API returns 401 and the screen goes to the sign-in page.
 
 Cookie requests that change data must send the `x-csrf-token` header. The token comes from `GET /api/auth/csrf` (before login) or from the login response (after login).
 

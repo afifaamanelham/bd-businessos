@@ -1,6 +1,13 @@
 export { DomainError } from './errors.js';
 export { normalizeBdPhone } from './phone.js';
-export { DHAKA_TIME_ZONE, dhakaDayRange, dhakaParts, formatInvoiceNumber } from './dates.js';
+export {
+  DHAKA_TIME_ZONE,
+  InvalidDateKeyError,
+  dhakaDayRange,
+  dhakaParts,
+  formatInvoiceNumber,
+  isRealDateKey,
+} from './dates.js';
 export {
   POISHA_PER_TAKA,
   allocateOrderDiscount,

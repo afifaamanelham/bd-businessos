@@ -205,7 +205,8 @@
   "summary": {
     "title": "Daily summary",
     "print": "Print",
-    "intro": "This summary is calculated from the shop records. No AI is used."
+    "intro": "This summary is calculated from the shop records. No AI is used.",
+    "returnsNote": "Returns are counted on the day they happen. Dues are the balance right now, not a past balance."
   },
   "settings": {
     "title": "Shop settings",

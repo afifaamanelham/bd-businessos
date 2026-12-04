@@ -14,6 +14,7 @@ import {
   updateMemberSchema,
   updateProductSchema,
   updateVariantSchema,
+  isRealDateKey,
   uuidSchema,
 } from '@bd/shared';
 import { AppError } from '../errors.js';
@@ -52,8 +53,8 @@ export function shopRouter(): Router {
 
   router.get('/summary', requirePermission('reports.view'), asyncRoute(async (req, res) => {
     const date = typeof req.query.date === 'string' ? req.query.date : undefined;
-    if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      throw new AppError(400, 'VALIDATION', 'Use a date like 2026-12-04.');
+    if (date !== undefined && !isRealDateKey(date)) {
+      throw new AppError(400, 'VALIDATION', 'Use a real date like 2026-12-04.');
     }
     const today = new Date();
     const fallback = new Intl.DateTimeFormat('en-CA', {

@@ -22,7 +22,13 @@ copy .env.example .env
 
 The passwords in that file are local placeholders. Do not use them on a public server.
 
-2. Start Postgres. Pick one option.
+2. Install the packages. Do this before starting the built-in Postgres. A clean folder does not have `tsx` yet, so `pnpm db:embedded` fails until this step.
+
+```powershell
+pnpm install
+```
+
+3. Start Postgres. Pick one option.
 
 **Option A — Docker**
 
@@ -40,18 +46,17 @@ pnpm db:embedded
 
 The first run downloads Postgres. It listens on port 5432.
 
-3. In a second window, install, create the database roles, build, and load the demo shops.
+4. In a second window, create the database roles, build, and load the demo shops.
 
 A clean install does not build the database package yet. `pnpm db:seed` builds it before loading demo data. Do not skip that step.
 
 ```powershell
-pnpm install
 pnpm db:setup
 pnpm db:seed
 pnpm dev
 ```
 
-4. Open http://localhost:5173
+5. Open http://localhost:5173
 
 `pnpm db:setup` creates three database roles and runs the migrations. `pnpm db:seed` fills two fictional shops. If you already seeded and want to start over:
 

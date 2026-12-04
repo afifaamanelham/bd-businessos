@@ -148,6 +148,16 @@ export async function updateMember(
       where: { id: membership.id },
       data: { role: nextRole, active: nextActive },
     });
+    // Sessions open on this shop end. A session open on another shop stays.
+    // If this was their last active shop, every session is deleted.
+    if (!nextActive) {
+      await tx.$queryRaw`
+        SELECT app_private.revoke_shop_access(
+          CAST(${membership.userId} AS uuid),
+          CAST(${actor.businessId} AS uuid)
+        )
+      `;
+    }
     await writeAudit(tx, {
       businessId: actor.businessId,
       userId: actor.userId,

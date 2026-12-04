@@ -1,3 +1,5 @@
+import { forceSignOut, isSignedOut } from './session.js';
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -10,12 +12,6 @@ export class ApiError extends Error {
 }
 
 let csrfToken: string | null = null;
-let onUnauthorized: (() => void) | null = null;
-
-/** The app sets this so a dead session leaves the shop screen. */
-export function setUnauthorizedHandler(handler: () => void): void {
-  onUnauthorized = handler;
-}
 
 export function rememberCsrf(token: string): void {
   csrfToken = token;
@@ -23,6 +19,17 @@ export function rememberCsrf(token: string): void {
 
 export function clearCsrf(): void {
   csrfToken = null;
+}
+
+function isPublicAuth(path: string, method: string): boolean {
+  if (path === '/api/auth/csrf' && method === 'GET') return true;
+  return (
+    method === 'POST' &&
+    (path === '/api/auth/login' ||
+      path === '/api/auth/register' ||
+      path === '/api/auth/recover' ||
+      path === '/api/auth/reset-password')
+  );
 }
 
 async function ensureCsrf(): Promise<string> {
@@ -37,21 +44,30 @@ async function ensureCsrf(): Promise<string> {
 }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  // After sign-out, shop requests must not start again. Logout itself may still run.
+  if (isSignedOut() && path !== '/api/auth/logout' && !isPublicAuth(path, method)) {
+    throw new ApiError(401, 'UNAUTHENTICATED', 'Please sign in.');
+  }
   const headers = new Headers(options.headers);
   if (options.body) headers.set('content-type', 'application/json');
-  const method = (options.method ?? 'GET').toUpperCase();
   if (method !== 'GET' && method !== 'HEAD') {
     headers.set('x-csrf-token', await ensureCsrf());
   }
   const response = await fetch(path, { ...options, headers, credentials: 'include' });
+  if (options.signal?.aborted) {
+    throw new DOMException('The request was cancelled.', 'AbortError');
+  }
   if (response.status === 204) return undefined as T;
   const body = (await response.json().catch(() => ({}))) as {
     error?: { code?: string; message?: string };
   };
   if (!response.ok) {
     if (response.status === 401 || body.error?.code === 'CSRF') clearCsrf();
-    // Login and "who am I" are allowed to return 401. Other 401s mean the session died.
-    if (response.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
+    // A wrong password on the login form is a 401. That is not a dead session.
+    if (response.status === 401 && !isPublicAuth(path, method) && !options.signal?.aborted) {
+      forceSignOut();
+    }
     throw new ApiError(
       response.status,
       body.error?.code ?? 'ERROR',
@@ -59,4 +75,20 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     );
   }
   return body as T;
+}
+
+/**
+ * Start logout, then leave the shop immediately.
+ * The request is allowed to fail. The screen does not wait for it.
+ */
+export function signOut(): void {
+  const headers = new Headers();
+  if (csrfToken) headers.set('x-csrf-token', csrfToken);
+  const pending = fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+  });
+  forceSignOut();
+  void pending.catch(() => undefined);
 }

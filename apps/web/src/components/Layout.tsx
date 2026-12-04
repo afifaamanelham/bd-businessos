@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { signOut, useMe } from '../auth.js';
+import { NavLink, Outlet } from 'react-router-dom';
+import { useMe } from '../auth.js';
 import { Toaster } from './toast.js';
-import { api, clearCsrf } from '../lib/api.js';
+import { api, signOut } from '../lib/api.js';
 
 const links = [
   { to: '/', key: 'nav.dashboard', permission: 'dashboard.view' },
@@ -22,7 +22,6 @@ const links = [
 export function Layout() {
   const { t, i18n } = useTranslation();
   const { me, refresh } = useMe();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [more, setMore] = useState(false);
   const allowed = links.filter((link) => me?.permissions.includes(link.permission));
@@ -101,17 +100,7 @@ export function Layout() {
             <button
               type="button"
               className="text-sm text-slate-600 underline"
-              onClick={() => {
-                void (async () => {
-                  try {
-                    await signOut();
-                  } finally {
-                    clearCsrf();
-                    queryClient.clear();
-                    navigate('/login', { replace: true });
-                  }
-                })();
-              }}
+              onClick={() => signOut()}
             >
               {t('nav.logout')}
             </button>

@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, ApiError, clearCsrf } from './lib/api.js';
+import { api, ApiError } from './lib/api.js';
+import { allowSignIn, isSignedOut, subscribeSignedOut } from './lib/session.js';
 
 export interface Me {
   user: { id: string; name: string; phone: string; preferredLocale: 'bn' | 'en' };
@@ -27,9 +28,13 @@ const MeContext = createContext<{ me: Me | null; loading: boolean; refresh: () =
 export function MeProvider({ children }: { children: ReactNode }) {
   const { i18n } = useTranslation();
   const queryClient = useQueryClient();
+  const [signedOut, setSignedOut] = useState(isSignedOut);
+  useEffect(() => subscribeSignedOut(() => setSignedOut(isSignedOut())), []);
   const query = useQuery({
     queryKey: ['me'],
+    retry: false,
     queryFn: async () => {
+      if (isSignedOut()) return null;
       try {
         return await api<Me>('/api/auth/me');
       } catch (error) {
@@ -41,19 +46,23 @@ export function MeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const locale = query.data?.user.preferredLocale;
-    if (locale && i18n.language !== locale) {
+    if (!isSignedOut() && locale && i18n.language !== locale) {
       void i18n.changeLanguage(locale);
       localStorage.setItem('bdbos_locale', locale);
       document.documentElement.lang = locale;
     }
   }, [query.data, i18n]);
 
+  const me = signedOut ? null : (query.data ?? null);
+
   return (
     <MeContext.Provider
       value={{
-        me: query.data ?? null,
-        loading: query.isLoading,
+        me,
+        loading: signedOut ? false : query.isLoading,
         refresh: async () => {
+          allowSignIn();
+          setSignedOut(false);
           await queryClient.invalidateQueries({ queryKey: ['me'] });
         },
       }}
@@ -69,9 +78,4 @@ export function useMe() {
 
 export function useCan(permission: string): boolean {
   return useMe().me?.permissions.includes(permission) ?? false;
-}
-
-export async function signOut(): Promise<void> {
-  await api('/api/auth/logout', { method: 'POST' });
-  clearCsrf();
 }

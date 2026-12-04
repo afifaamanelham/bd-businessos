@@ -1,5 +1,5 @@
 import { withTenant } from '@bd/db';
-import { dhakaDayRange, dhakaParts, DomainError } from '@bd/shared';
+import { dhakaDayRange, dhakaParts, DomainError, isRealDateKey } from '@bd/shared';
 import type { Actor } from '../types.js';
 
 function asNumber(value: unknown): number {
@@ -35,8 +35,8 @@ export async function dashboard(actor: Actor) {
 }
 
 export async function dailySummary(actor: Actor, dateKey: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
-    throw new DomainError('DATE', 'Use a date like 2026-12-04.');
+  if (!isRealDateKey(dateKey)) {
+    throw new DomainError('DATE', 'Use a real date like 2026-12-04.');
   }
   const summary = await shopSummary(actor, dateKey, 1);
   return {

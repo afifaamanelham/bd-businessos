@@ -77,8 +77,13 @@ export function csrfProtection(req: Request, _res: Response, next: NextFunction)
   next();
 }
 
+function shopMembershipIsOff(auth: AuthContext): boolean {
+  // The session is aimed at a shop this person cannot use right now.
+  return auth.businessId !== null && auth.membershipActive !== true;
+}
+
 export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
-  if (!req.auth) {
+  if (!req.auth || shopMembershipIsOff(req.auth)) {
     next(new AppError(401, 'UNAUTHENTICATED', 'Please sign in.'));
     return;
   }
@@ -86,11 +91,11 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
 }
 
 export function requireBusiness(req: Request, _res: Response, next: NextFunction): void {
-  if (!req.auth) {
+  if (!req.auth || shopMembershipIsOff(req.auth)) {
     next(new AppError(401, 'UNAUTHENTICATED', 'Please sign in.'));
     return;
   }
-  if (!req.auth.businessId || !req.auth.role || req.auth.membershipActive === false) {
+  if (!req.auth.businessId || !req.auth.role) {
     next(new AppError(409, 'NO_BUSINESS', 'Choose a shop to continue.'));
     return;
   }

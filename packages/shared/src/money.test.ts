@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DomainError } from './errors.js';
-import { dhakaDayRange, dhakaParts, formatInvoiceNumber } from './dates.js';
+import { dhakaDayRange, dhakaParts, formatInvoiceNumber, isRealDateKey } from './dates.js';
 import {
   allocateOrderDiscount,
   computeCart,
@@ -94,6 +94,15 @@ describe('Dhaka dates and invoice numbers', () => {
   it('pads invoice numbers so they sort nicely', () => {
     expect(formatInvoiceNumber(2026, 1)).toBe('INV-2026-000001');
     expect(formatInvoiceNumber(2026, 42)).toBe('INV-2026-000042');
+  });
+
+  it('accepts a leap day and rejects dates that are not on the calendar', () => {
+    expect(isRealDateKey('2028-02-29')).toBe(true);
+    expect(isRealDateKey('2026-02-29')).toBe(false);
+    expect(isRealDateKey('2026-02-30')).toBe(false);
+    expect(isRealDateKey('2026-99-99')).toBe(false);
+    expect(isRealDateKey('2026-12-04')).toBe(true);
+    expect(() => dhakaDayRange('2026-02-30')).toThrow(/real date/);
   });
 
   it('starts a Dhaka day at midnight Bangladesh time', () => {

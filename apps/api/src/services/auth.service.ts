@@ -228,10 +228,14 @@ export async function login(input: {
   `;
 
   const businesses = await businessesFor(user.user_id);
-  const current = businesses[0] ?? null;
+  // No active shop: do not open a session. Same message as a bad password,
+  // so this response does not confirm that the phone belongs to someone.
+  if (businesses.length === 0) return fail();
+  const current = businesses[0];
+  if (!current) return fail();
   const session = await openSession({
     userId: user.user_id,
-    businessId: current?.id ?? null,
+    businessId: current.id,
     ip: input.ip,
     userAgent: input.userAgent,
   });

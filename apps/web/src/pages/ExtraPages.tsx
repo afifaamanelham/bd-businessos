@@ -48,7 +48,7 @@ export function SummaryPage() {
         ) : (
           <p>{t('common.loading')}</p>
         )}
-        <p className="mt-3 text-sm text-slate-600">{data?.note}</p>
+        <p className="mt-3 text-sm text-slate-600">{t('summary.returnsNote')}</p>
         <h2 className="mt-4 font-semibold">{t('dashboard.top')}</h2>
         <ul>
           {(data?.topProducts ?? []).map((product) => (
