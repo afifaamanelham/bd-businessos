@@ -33,7 +33,8 @@
     "reset": "Choose a new password",
     "saveCodes": "Save these recovery codes. They are shown only once.",
     "continue": "I have saved the codes",
-    "language": "Language"
+    "language": "Language",
+    "passwordChanged": "Your password was changed. Please sign in again."
   },
   "common": {
     "save": "Save",
@@ -215,7 +216,11 @@
     "phone": "Phone",
     "city": "City",
     "blockNegative": "Do not allow selling more than the stock on hand",
-    "saved": "Settings saved"
+    "saved": "Settings saved",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "changePassword": "Change password",
+    "passwordHint": "After you change your password, you must sign in again on every device."
   },
   "ledger": {
     "SALE_DUE": "Sale due",

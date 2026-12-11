@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authQuery } from '@bd/db';
 import {
+  changePasswordSchema,
   loginSchema,
   recoverSchema,
   registerSchema,
@@ -19,7 +20,7 @@ import * as auth from '../services/auth.service.js';
 
 const RATE_WINDOW_SECONDS = 15 * 60;
 
-function attemptLimit(action: 'login' | 'register' | 'recover' | 'reset', max: number) {
+function attemptLimit(action: 'login' | 'register' | 'recover' | 'reset' | 'change-password', max: number) {
   return asyncRoute(async (req, _res, next) => {
     try {
       await authQuery(`SELECT app_private.enforce_rate_limit($1, $2, $3::bigint, $4::bigint)`, [
@@ -145,6 +146,24 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
         newPassword: req.body.newPassword,
         ip: clientIp(req),
       });
+      res.json({ ok: true });
+    }),
+  );
+
+  router.post(
+    '/change-password',
+    requireAuth,
+    attemptLimit('change-password', loginRateMax),
+    validateBody(changePasswordSchema),
+    asyncRoute(async (req, res) => {
+      if (!req.auth) return;
+      await auth.changePassword({
+        token: req.auth.token,
+        currentPassword: req.body.currentPassword,
+        newPassword: req.body.newPassword,
+        ip: clientIp(req),
+      });
+      clearSession(res);
       res.json({ ok: true });
     }),
   );

@@ -371,6 +371,37 @@ export async function resetWithToken(input: {
   }
 }
 
+export async function changePassword(input: {
+  token: string;
+  currentPassword: string;
+  newPassword: string;
+  ip: string | null;
+}): Promise<void> {
+  const tokenHash = sha256(input.token);
+  let row: { user_id: string; password_hash: string } | undefined;
+  try {
+    const result = await authQuery<{ user_id: string; password_hash: string }>(
+      `SELECT user_id, password_hash FROM app_private.credential_for_session($1)`,
+      [tokenHash],
+    );
+    row = result.rows[0];
+  } catch (error) {
+    if (dbMessageIncludes(error, 'forbidden')) {
+      throw new AppError(401, 'UNAUTHENTICATED', 'Please sign in.');
+    }
+    throw error;
+  }
+  if (!row) throw new AppError(401, 'UNAUTHENTICATED', 'Please sign in.');
+  if (!(await verifyPassword(input.currentPassword, row.password_hash))) {
+    throw new DomainError('PASSWORD', 'The current password is wrong.');
+  }
+  await authQuery(`SELECT app_private.replace_password($1, $2, $3)`, [
+    tokenHash,
+    await hashPassword(input.newPassword),
+    input.ip ?? '',
+  ]);
+}
+
 export async function readBusiness(businessId: string, userId: string) {
   return withTenant(businessId, userId, (tx) =>
     tx.business.findFirst({ where: { id: businessId, deletedAt: null } }),

@@ -46,6 +46,11 @@ export function LoginPage() {
   const { refresh } = useMe();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [passwordChanged] = useState(() => {
+    if (sessionStorage.getItem('bdbos_password_changed') !== '1') return false;
+    sessionStorage.removeItem('bdbos_password_changed');
+    return true;
+  });
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,6 +74,7 @@ export function LoginPage() {
 
   return (
     <Shell title={t('auth.login')}>
+      {passwordChanged ? <p className="mb-3 text-sm text-brand-800">{t('auth.passwordChanged')}</p> : null}
       <form className="space-y-3" onSubmit={(event) => void onSubmit(event)}>
         <Field label={t('auth.phone')}>
           <input className={inputClass} name="phone" required autoComplete="username" />

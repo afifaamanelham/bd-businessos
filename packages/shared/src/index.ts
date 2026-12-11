@@ -31,6 +31,7 @@ export type { Permission, Role } from './permissions.js';
 export {
   bdPhoneSchema,
   categorySchema,
+  changePasswordSchema,
   createMemberSchema,
   createProductSchema,
   createReturnSchema,
