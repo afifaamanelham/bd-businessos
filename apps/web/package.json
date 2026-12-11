@@ -14,10 +14,10 @@
     "@fontsource/noto-sans": "^5.2.5",
     "@fontsource/noto-sans-bengali": "^5.2.5",
     "@tanstack/react-query": "^5.62.8",
-    "i18next": "^24.2.0",
+    "i18next": "^26.7.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-i18next": "^15.2.0",
+    "react-i18next": "^17.1.13",
     "react-router-dom": "^6.28.1"
   },
   "devDependencies": {
