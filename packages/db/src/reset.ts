@@ -36,7 +36,8 @@ export async function resetDatabase(): Promise<void> {
         user_credentials,
         users,
         businesses
-      CASCADE
+      CASCADE;
+      TRUNCATE TABLE app_private.auth_rate_limits;
     `);
   } finally {
     await client.end();

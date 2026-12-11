@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { authQuery } from '@bd/db';
 import {
   loginSchema,
   recoverSchema,
@@ -10,23 +10,31 @@ import {
   permissionsForRole,
 } from '@bd/shared';
 import { config, isTest } from '../config.js';
+import { AppError } from '../errors.js';
 import { asyncRoute, clientIp, validateBody } from '../http.js';
+import { dbMessageIncludes } from '../lib/db-error.js';
 import { requireAuth } from '../middleware/security.js';
 import { randomToken } from '../lib/tokens.js';
 import * as auth from '../services/auth.service.js';
 
-function attemptLimit(max: number) {
-  return rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: max,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-      error: {
-        code: 'RATE_LIMITED',
-        message: 'Too many attempts. Please wait and try again.',
-      },
-    },
+const RATE_WINDOW_SECONDS = 15 * 60;
+
+function attemptLimit(action: 'login' | 'register' | 'recover' | 'reset', max: number) {
+  return asyncRoute(async (req, _res, next) => {
+    try {
+      await authQuery(`SELECT app_private.enforce_rate_limit($1, $2, $3::bigint, $4::bigint)`, [
+        clientIp(req) ?? 'unknown',
+        action,
+        max,
+        RATE_WINDOW_SECONDS,
+      ]);
+    } catch (error) {
+      if (dbMessageIncludes(error, 'rate_limited')) {
+        throw new AppError(429, 'RATE_LIMITED', 'Too many attempts. Please wait and try again.');
+      }
+      throw error;
+    }
+    next();
   });
 }
 
@@ -72,7 +80,7 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
 
   router.post(
     '/register',
-    attemptLimit(loginRateMax),
+    attemptLimit('register', loginRateMax),
     validateBody(registerSchema),
     asyncRoute(async (req, res) => {
       const result = await auth.registerOwner({
@@ -92,7 +100,7 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
 
   router.post(
     '/login',
-    attemptLimit(loginRateMax),
+    attemptLimit('login', loginRateMax),
     validateBody(loginSchema),
     asyncRoute(async (req, res) => {
       const result = await auth.login({
@@ -128,7 +136,7 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
 
   router.post(
     '/recover',
-    attemptLimit(loginRateMax),
+    attemptLimit('recover', loginRateMax),
     validateBody(recoverSchema),
     asyncRoute(async (req, res) => {
       await auth.recoverWithCode({
@@ -143,7 +151,7 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
 
   router.post(
     '/reset-password',
-    attemptLimit(loginRateMax),
+    attemptLimit('reset', loginRateMax),
     validateBody(resetPasswordSchema),
     asyncRoute(async (req, res) => {
       await auth.resetWithToken({
