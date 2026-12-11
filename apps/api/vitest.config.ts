@@ -15,6 +15,8 @@ function namedDatabase(url: string | undefined, name: string): string {
 
 const databaseUrl =
   process.env.TEST_DATABASE_URL || namedDatabase(process.env.DATABASE_URL, 'businessos_test');
+const authUrl =
+  process.env.TEST_AUTH_DATABASE_URL || namedDatabase(process.env.AUTH_DATABASE_URL, 'businessos_test');
 
 export default defineConfig({
   test: {
@@ -31,6 +33,7 @@ export default defineConfig({
       SMS_ENABLED: 'false',
       PAYMENTS_ENABLED: 'false',
       DATABASE_URL: databaseUrl,
+      AUTH_DATABASE_URL: authUrl,
       WEB_ORIGIN: 'http://localhost:5173',
     },
   },

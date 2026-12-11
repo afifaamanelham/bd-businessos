@@ -1,4 +1,4 @@
-import { withTenant } from '@bd/db';
+import { currentSessionHash, withTenant } from '@bd/db';
 import { DomainError, canResetPassword, type Role } from '@bd/shared';
 import { writeAudit } from '../lib/audit.js';
 import { dbMessageIncludes, isUniqueViolation } from '../lib/db-error.js';
@@ -50,8 +50,10 @@ export async function addMember(
 
   try {
     return await withTenant(actor.businessId, actor.userId, async (tx) => {
+      const sessionHash = currentSessionHash();
       const rows = await tx.$queryRaw<Array<{ user_id: string; created: boolean }>>`
         SELECT * FROM app_private.create_user_for_owner(
+          ${sessionHash},
           ${input.phone},
           ${input.email ?? ''},
           ${input.name},
@@ -151,8 +153,10 @@ export async function updateMember(
     // Sessions open on this shop end. A session open on another shop stays.
     // If this was their last active shop, every session is deleted.
     if (!nextActive) {
+      const sessionHash = currentSessionHash();
       await tx.$queryRaw`
         SELECT app_private.revoke_shop_access(
+          ${sessionHash},
           CAST(${membership.userId} AS uuid),
           CAST(${actor.businessId} AS uuid)
         )
@@ -186,18 +190,19 @@ export async function issuePasswordReset(actor: Actor, membershipId: string, ori
 
     const token = randomToken();
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
-    await tx.passwordResetToken.create({
-      data: {
-        businessId: actor.businessId,
-        userId: membership.userId,
-        tokenHash: sha256(token),
-        expiresAt,
-        createdById: actor.userId,
-      },
-    });
+    const sessionHash = currentSessionHash();
+    await tx.$queryRaw`
+      SELECT app_private.issue_password_reset(
+        ${sessionHash},
+        CAST(${membership.userId} AS uuid),
+        CAST(${actor.businessId} AS uuid),
+        ${sha256(token)},
+        ${expiresAt}
+      )
+    `;
     await tx.$queryRaw`
       SELECT app_private.revoke_member_sessions(
-        CAST(${actor.userId} AS uuid),
+        ${sessionHash},
         CAST(${membership.userId} AS uuid),
         CAST(${actor.businessId} AS uuid)
       )

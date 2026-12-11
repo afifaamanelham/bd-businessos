@@ -13,6 +13,7 @@ export async function resetDatabase(): Promise<void> {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {
+    await client.query('SET ROLE app_owner');
     await client.query(`
       TRUNCATE TABLE
         sale_return_items,

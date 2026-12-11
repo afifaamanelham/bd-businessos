@@ -78,6 +78,7 @@ describe('auth', () => {
     const admin = new pg.Client({ connectionString: process.env.TEST_MIGRATE_DATABASE_URL });
     await admin.connect();
     try {
+      await admin.query('SET ROLE app_owner');
       const row = await admin.query(
         `SELECT locked_until FROM user_credentials c JOIN users u ON u.id = c.user_id WHERE u.phone = $1`,
         ['+8801733333333'],

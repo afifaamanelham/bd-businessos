@@ -2,17 +2,18 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { PrismaClient, type Prisma } from '@prisma/client';
 
 /**
- * Every tenant query runs inside this store.
- * The Prisma extension below copies businessId onto the query,
- * and the transaction sets the Postgres session variable used by row level security.
- * Both are required: the extension is a backup, the database rule is the real lock.
+ * Every shop query runs inside this store.
+ * The Prisma extension copies businessId onto the query.
+ * The transaction copies the session-cookie hash into Postgres.
+ * The hash is what row level security trusts. A user id setting is not.
  */
-interface TenantContext {
+export interface TenantScope {
   businessId: string;
   userId: string;
+  sessionTokenHash: string;
 }
 
-const tenantContext = new AsyncLocalStorage<TenantContext>();
+const tenantContext = new AsyncLocalStorage<TenantScope>();
 
 const TENANT_MODELS = new Set([
   'Membership',
@@ -101,20 +102,33 @@ export type DbTx = Prisma.TransactionClient;
 
 const transactionOptions = { maxWait: 5_000, timeout: 20_000 };
 
+/** The cookie hash for this request. Shop code reads it. Callers cannot pass a user id instead. */
+export function currentSessionHash(): string {
+  const hash = tenantContext.getStore()?.sessionTokenHash;
+  if (!hash) {
+    throw new Error('A shop query needs the session cookie hash.');
+  }
+  return hash;
+}
+
+export function runWithSession<T>(scope: TenantScope, fn: () => T): T {
+  return tenantContext.run(scope, fn);
+}
+
 /**
  * Run database work for one shop.
  * set_config(..., true) lasts only until this transaction ends,
- * so a pooled connection cannot leak one shop's id into the next request.
+ * so a pooled connection cannot leak one shop's cookie into the next request.
  */
 export async function withTenant<T>(
   businessId: string,
   userId: string,
   fn: (tx: DbTx) => Promise<T>,
 ): Promise<T> {
-  return tenantContext.run({ businessId, userId }, () =>
+  const sessionTokenHash = currentSessionHash();
+  return tenantContext.run({ businessId, userId, sessionTokenHash }, () =>
     getPrisma().$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.current_business_id', ${businessId}, true)`;
-      await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.session_token_hash', ${sessionTokenHash}, true)`;
       return fn(tx as unknown as DbTx);
     }, transactionOptions),
   );
@@ -122,16 +136,15 @@ export async function withTenant<T>(
 
 /** A signed-in person, before a shop is required (for example the shop switcher). */
 export async function withUser<T>(userId: string, fn: (tx: DbTx) => Promise<T>): Promise<T> {
-  return getPrisma().$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
-    return fn(tx as unknown as DbTx);
-  }, transactionOptions);
+  const sessionTokenHash = currentSessionHash();
+  return tenantContext.run({ businessId: '', userId, sessionTokenHash }, () =>
+    getPrisma().$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.session_token_hash', ${sessionTokenHash}, true)`;
+      return fn(tx as unknown as DbTx);
+    }, transactionOptions),
+  );
 }
 
-/**
- * Refuse to start if we are connected as a role that can bypass row level security.
- * This is the last line of defence against pointing DATABASE_URL at the migration role.
- */
 export interface AppRoleRow {
   role_name: string;
   bypass: boolean;
@@ -139,14 +152,22 @@ export interface AppRoleRow {
 }
 
 /**
- * The API may connect only as app_user, and that role must not be a superuser
- * and must not bypass row level security. A superuser skips the shop rules
- * even when rolbypassrls is false.
+ * The shop pool may connect only as app_user, and that role must not be a superuser
+ * and must not bypass row level security.
  */
 export function assertRoleRow(row: AppRoleRow | undefined): void {
   if (!row || row.role_name !== 'app_user' || row.bypass !== false || row.superuser !== false) {
     throw new Error(
       `The API must connect as app_user with NOSUPERUSER and NOBYPASSRLS. Connected as ${row?.role_name ?? 'unknown'} (super=${String(row?.superuser)}, bypass=${String(row?.bypass)}).`,
+    );
+  }
+}
+
+/** The auth pool may connect only as app_auth. A swapped URL fails before listen. */
+export function assertAuthRoleRow(row: AppRoleRow | undefined): void {
+  if (!row || row.role_name !== 'app_auth' || row.bypass !== false || row.superuser !== false) {
+    throw new Error(
+      `The auth pool must connect as app_auth with NOSUPERUSER and NOBYPASSRLS. Connected as ${row?.role_name ?? 'unknown'} (super=${String(row?.superuser)}, bypass=${String(row?.bypass)}).`,
     );
   }
 }

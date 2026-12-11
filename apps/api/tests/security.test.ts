@@ -3,7 +3,7 @@ import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertRoleRow } from '@bd/db';
+import { assertAuthRoleRow, assertRoleRow } from '@bd/db';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { saleRequestFingerprint } from '../src/services/sale.service.js';
@@ -24,6 +24,9 @@ describe('security fixes', () => {
     ).toThrow(/app_user/);
     expect(() =>
       assertRoleRow({ role_name: 'app_user', bypass: false, superuser: false }),
+    ).not.toThrow();
+    expect(() =>
+      assertAuthRoleRow({ role_name: 'app_auth', bypass: false, superuser: false }),
     ).not.toThrow();
   });
 
@@ -520,19 +523,23 @@ describe('security fixes', () => {
       await db.query('BEGIN');
       await expect(
         db.query(`SELECT app_private.revoke_shop_access($1::uuid, $2::uuid)`, [staffUserId, businessA]),
-      ).rejects.toThrow(/forbidden/i);
+      ).rejects.toThrow(/does not exist|permission denied/i);
       await db.query('ROLLBACK');
 
       await db.query('BEGIN');
       await expect(db.query(`SELECT app_private.delete_user_sessions($1::uuid)`, [staffUserId])).rejects.toThrow(
-        /forbidden/i,
+        /does not exist|permission denied/i,
       );
       await db.query('ROLLBACK');
 
       await db.query('BEGIN');
       await db.query(`SELECT set_config('app.current_user_id', $1, true)`, [ownerBId]);
       await expect(
-        db.query(`SELECT app_private.revoke_shop_access($1::uuid, $2::uuid)`, [staffUserId, businessA]),
+        db.query(`SELECT app_private.revoke_shop_access($1, $2::uuid, $3::uuid)`, [
+          'not-a-real-session-hash',
+          staffUserId,
+          businessA,
+        ]),
       ).rejects.toThrow(/forbidden/i);
       await db.query('ROLLBACK');
     } finally {

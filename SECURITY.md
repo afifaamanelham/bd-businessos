@@ -5,7 +5,7 @@ It is written for someone setting the project up, not as a formal audit.
 
 ## Database roles
 
-Postgres has three roles. The bootstrap script creates them.
+Postgres has five roles. The bootstrap script creates them: `app_owner` (no login, owns the tables), `app_migrator` (must `SET ROLE app_owner`), `app_auth` (sign-in), `app_user` (shop queries), and `ai_reader` (select only, and only with a live session hash).
 
 | Role | Who uses it | Important limits |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ A direct connection as `app_migrator` with no shop setting still sees zero produ
 Every shop table has `business_id`. Row level security is enabled and forced. The policy is:
 
 ```sql
-business_id = NULLIF(current_setting('app.current_business_id', true), '')::uuid
+business_id = app_private.session_business_id()
 ```
 
 If the setting is missing, the comparison fails and the query sees zero rows. Inserts are rejected for the same reason.
@@ -32,8 +32,7 @@ The `businesses` table is the shop itself, so its policy compares `id` instead o
 The API does its work inside a database transaction that first runs:
 
 ```sql
-SELECT set_config('app.current_business_id', <shop id>, true);
-SELECT set_config('app.current_user_id', <user id>, true);
+SELECT set_config('app.session_token_hash', <sha-256 of the cookie>, true);
 ```
 
 The third argument `true` means the setting lasts only until the transaction ends. A later request on the same pooled connection does not keep the previous shop.

@@ -41,7 +41,7 @@ function cookieOptions(maxAge: number) {
 }
 
 function setSession(res: import('express').Response, token: string): void {
-  res.cookie(config.sessionCookie, token, cookieOptions(config.sessionTtlHours * 60 * 60 * 1000));
+  res.cookie(config.sessionCookie, token, cookieOptions(config.sessionTtlMs));
 }
 
 function clearSession(res: import('express').Response): void {

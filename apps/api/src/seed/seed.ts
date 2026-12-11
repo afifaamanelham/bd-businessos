@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { getPrisma } from '@bd/db';
+import { authQuery, runWithSession, withTenant } from '@bd/db';
 import { dhakaDayRange, dhakaParts } from '@bd/shared';
 import type { Actor } from '../types.js';
 import { registerOwner } from '../services/auth.service.js';
@@ -9,6 +9,7 @@ import { addMember } from '../services/member.service.js';
 import { updateSettings } from '../services/report.service.js';
 import { createReturn, createSale } from '../services/sale.service.js';
 import { adjustStock } from '../services/stock.service.js';
+import { sha256 } from '../lib/tokens.js';
 import { DEMO, DEMO_PASSWORD } from './accounts.js';
 
 interface DemoProduct {
@@ -201,11 +202,9 @@ async function stockShop(input: {
 
   // Collect part of what is owed, so the due list is not only sales.
   for (const customer of customers.slice(0, 2)) {
-    const fresh = await getPrisma().$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.current_business_id', ${input.actor.businessId}, true)`;
-      await tx.$executeRaw`SELECT set_config('app.current_user_id', ${input.actor.userId}, true)`;
-      return tx.customer.findFirst({ where: { id: customer.id, businessId: input.actor.businessId } });
-    });
+    const fresh = await withTenant(input.actor.businessId, input.actor.userId, (tx) =>
+      tx.customer.findFirst({ where: { id: customer.id, businessId: input.actor.businessId } }),
+    );
     if (fresh && fresh.balancePoisha >= 10000) {
       const pay = Math.floor(fresh.balancePoisha / 2);
       if (pay > 0) {
@@ -220,10 +219,11 @@ async function stockShop(input: {
 }
 
 export async function runSeed(): Promise<void> {
-  const existing = await getPrisma().$queryRaw<Array<{ user_id: string }>>`
-    SELECT * FROM app_private.lookup_user_by_phone(${DEMO.nobanno.ownerPhone})
-  `;
-  if (existing.length > 0) {
+  const existing = await authQuery<{ user_id: string }>(
+    `SELECT user_id FROM app_private.lookup_login($1)`,
+    [DEMO.nobanno.ownerPhone],
+  );
+  if (existing.rows.length > 0) {
     console.log('Demo data is already loaded. Run pnpm db:reset if you want to load it again.');
     return;
   }
@@ -243,6 +243,13 @@ export async function runSeed(): Promise<void> {
     role: 'OWNER',
     ip: '127.0.0.1',
   };
+  await runWithSession(
+    {
+      businessId: nobanno.business.id,
+      userId: nobanno.user.id,
+      sessionTokenHash: sha256(nobanno.token),
+    },
+    async () => {
   await updateSettings(nobannoActor, {
     city: DEMO.nobanno.city,
     address: DEMO.nobanno.address,
@@ -258,6 +265,8 @@ export async function runSeed(): Promise<void> {
     rng: mulberry32(20261204),
     customerNames: CUSTOMER_NAMES.slice(0, 8),
   });
+    },
+  );
 
   const rang = await registerOwner({
     phone: DEMO.rangdhanu.ownerPhone,
@@ -274,6 +283,13 @@ export async function runSeed(): Promise<void> {
     role: 'OWNER',
     ip: '127.0.0.1',
   };
+  await runWithSession(
+    {
+      businessId: rang.business.id,
+      userId: rang.user.id,
+      sessionTokenHash: sha256(rang.token),
+    },
+    async () => {
   await updateSettings(rangActor, {
     city: DEMO.rangdhanu.city,
     address: DEMO.rangdhanu.address,
@@ -288,4 +304,6 @@ export async function runSeed(): Promise<void> {
     rng: mulberry32(20261205),
     customerNames: CUSTOMER_NAMES.slice(4, 8),
   });
+    },
+  );
 }

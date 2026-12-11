@@ -1,4 +1,5 @@
 import request, { type Response, type Agent } from 'supertest';
+import { sha256 } from '../src/lib/tokens.js';
 import { createApp } from '../src/app.js';
 
 export const app = createApp();
@@ -7,6 +8,26 @@ export function cookieHeader(res: Response): string {
   const raw = res.headers['set-cookie'];
   const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
   return list.map((item) => item.split(';')[0] ?? '').filter(Boolean).join('; ');
+}
+
+export function sessionToken(res: Response): string {
+  const header = cookieHeader(res);
+  const match = header.match(/(?:^|;\s*)bdbos_session=([^;]+)/);
+  const value = match?.[1];
+  if (!value) throw new Error('missing session cookie');
+  return decodeURIComponent(value);
+}
+
+export function sessionHash(res: Response): string {
+  return sha256(sessionToken(res));
+}
+
+export function sessionMaxAge(res: Response): number | null {
+  const raw = res.headers['set-cookie'];
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const line = list.find((item) => item.startsWith('bdbos_session='));
+  const match = line?.match(/Max-Age=(\d+)/i);
+  return match?.[1] ? Number(match[1]) : null;
 }
 
 export async function csrfOf(agent: Agent): Promise<string> {

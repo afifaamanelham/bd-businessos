@@ -1,4 +1,4 @@
-import { getPrisma, withTenant, withUser } from '@bd/db';
+import { authQuery, getPrisma, runWithSession, withTenant, withUser, currentSessionHash } from '@bd/db';
 import { DomainError, normalizeBdPhone, type Role } from '@bd/shared';
 import { config } from '../config.js';
 import { AppError } from '../errors.js';
@@ -39,6 +39,13 @@ interface BusinessRow {
   city: string | null;
 }
 
+interface OpenedSession {
+  token: string;
+  csrfToken: string;
+  userId: string;
+  businessId: string;
+}
+
 let dummyHashPromise: Promise<string> | null = null;
 
 function dummyHash(): Promise<string> {
@@ -50,11 +57,30 @@ function asLocale(value: string): 'bn' | 'en' {
   return value === 'en' ? 'en' : 'bn';
 }
 
-async function businessesFor(userId: string): Promise<PublicBusiness[]> {
+function invalidLogin(): never {
+  throw new AppError(401, 'INVALID_CREDENTIALS', INVALID_LOGIN);
+}
+
+async function openSession(input: {
+  phone: string;
+  ip: string | null;
+  userAgent: string | null;
+}): Promise<OpenedSession | null> {
+  const token = randomToken();
+  const csrfToken = randomToken();
+  const result = await authQuery<{ user_id: string; business_id: string }>(
+    `SELECT user_id, business_id FROM app_private.start_session($1, $2, $3, $4, $5)`,
+    [input.phone, sha256(token), csrfToken, input.ip ?? '', input.userAgent ?? ''],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return { token, csrfToken, userId: row.user_id, businessId: row.business_id };
+}
+
+export async function listBusinesses(userId: string): Promise<PublicBusiness[]> {
+  const hash = currentSessionHash();
   const rows = await withUser(userId, (tx) => {
-    return tx.$queryRaw<BusinessRow[]>`
-      SELECT * FROM app_private.list_my_businesses(CAST(${userId} AS uuid))
-    `;
+    return tx.$queryRaw<BusinessRow[]>`SELECT * FROM app_private.list_my_businesses(${hash})`;
   });
   return rows.map((row) => ({
     id: row.business_id,
@@ -62,29 +88,6 @@ async function businessesFor(userId: string): Promise<PublicBusiness[]> {
     role: row.role,
     city: row.city,
   }));
-}
-
-export async function openSession(input: {
-  userId: string;
-  businessId: string | null;
-  ip: string | null;
-  userAgent: string | null;
-}): Promise<{ token: string; csrfToken: string }> {
-  const token = randomToken();
-  const csrfToken = randomToken();
-  const expires = new Date(Date.now() + config.sessionTtlHours * 60 * 60 * 1000);
-  await getPrisma().$queryRaw`
-    SELECT app_private.create_session(
-      CAST(${input.userId} AS uuid),
-      CAST(${input.businessId} AS uuid),
-      ${sha256(token)},
-      ${csrfToken},
-      ${expires},
-      ${input.ip ?? ''},
-      ${input.userAgent ?? ''}
-    )
-  `;
-  return { token, csrfToken };
 }
 
 export async function registerOwner(input: {
@@ -96,7 +99,6 @@ export async function registerOwner(input: {
   preferredLocale?: 'bn' | 'en';
   ip: string | null;
   userAgent: string | null;
-  /** Seed only. Real registration always generates random codes. */
   recoveryCodes?: string[];
 }): Promise<{
   user: PublicUser;
@@ -111,18 +113,19 @@ export async function registerOwner(input: {
 
   let created: { user_id: string; business_id: string };
   try {
-    const rows = await getPrisma().$queryRaw<Array<{ user_id: string; business_id: string }>>`
-      SELECT * FROM app_private.register_owner(
-        ${input.phone},
-        ${input.email ?? ''},
-        ${input.name},
-        ${passwordHash},
-        ${input.businessName},
-        ${input.preferredLocale ?? 'bn'},
-        CAST(${JSON.stringify(hashes)} AS jsonb)
-      )
-    `;
-    const row = rows[0];
+    const result = await authQuery<{ user_id: string; business_id: string }>(
+      `SELECT user_id, business_id FROM app_private.register_owner($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [
+        input.phone,
+        input.email ?? '',
+        input.name,
+        passwordHash,
+        input.businessName,
+        input.preferredLocale ?? 'bn',
+        JSON.stringify(hashes),
+      ],
+    );
+    const row = result.rows[0];
     if (!row) throw new DomainError('REGISTER', 'Could not create the account.');
     created = row;
   } catch (error) {
@@ -133,24 +136,35 @@ export async function registerOwner(input: {
     throw error;
   }
 
-  await withTenant(created.business_id, created.user_id, (tx) =>
-    writeAudit(tx, {
-      businessId: created.business_id,
-      userId: created.user_id,
-      action: 'REGISTER',
-      entityType: 'business',
-      entityId: created.business_id,
-      after: { name: input.businessName },
-      ip: input.ip,
-    }),
-  );
+  let session: OpenedSession | null;
+  try {
+    session = await openSession({ phone: input.phone, ip: input.ip, userAgent: input.userAgent });
+  } catch (error) {
+    if (dbMessageIncludes(error, 'login_failed')) {
+      throw new DomainError('REGISTER', 'Could not create the account.');
+    }
+    throw error;
+  }
+  if (!session) throw new DomainError('REGISTER', 'Could not create the account.');
 
-  const session = await openSession({
-    userId: created.user_id,
+  const scope = {
     businessId: created.business_id,
-    ip: input.ip,
-    userAgent: input.userAgent,
-  });
+    userId: created.user_id,
+    sessionTokenHash: sha256(session.token),
+  };
+  await runWithSession(scope, () =>
+    withTenant(created.business_id, created.user_id, (tx) =>
+      writeAudit(tx, {
+        businessId: created.business_id,
+        userId: created.user_id,
+        action: 'REGISTER',
+        entityType: 'business',
+        entityId: created.business_id,
+        after: { name: input.businessName },
+        ip: input.ip,
+      }),
+    ),
+  );
 
   return {
     user: {
@@ -159,12 +173,7 @@ export async function registerOwner(input: {
       phone: input.phone,
       preferredLocale: input.preferredLocale ?? 'bn',
     },
-    business: {
-      id: created.business_id,
-      name: input.businessName,
-      role: 'OWNER',
-      city: null,
-    },
+    business: { id: created.business_id, name: input.businessName, role: 'OWNER', city: null },
     recoveryCodes: codes,
     token: session.token,
     csrfToken: session.csrfToken,
@@ -184,74 +193,67 @@ export async function login(input: {
   csrfToken: string;
 }> {
   const phone = normalizeBdPhone(input.phone);
-  const fail = async (): Promise<never> => {
-    throw new AppError(401, 'INVALID_CREDENTIALS', INVALID_LOGIN);
-  };
-
   if (!phone) {
     await verifyPassword(input.password, await dummyHash());
-    return fail();
+    return invalidLogin();
   }
 
-  const rows = await getPrisma().$queryRaw<LookupRow[]>`
-    SELECT * FROM app_private.lookup_user_by_phone(${phone})
-  `;
-  const user = rows[0];
+  const lookedUp = await authQuery<LookupRow>(
+    `SELECT user_id, password_hash, name, preferred_locale, failed_login_count, locked_until
+     FROM app_private.lookup_login($1)`,
+    [phone],
+  );
+  const user = lookedUp.rows[0];
   if (!user) {
     await verifyPassword(input.password, await dummyHash());
-    return fail();
+    return invalidLogin();
   }
 
-  const locked = user.locked_until !== null && user.locked_until.getTime() > Date.now();
+  const lockedUntil = user.locked_until ? new Date(user.locked_until) : null;
+  const locked = lockedUntil !== null && lockedUntil.getTime() > Date.now();
   const passwordOk = await verifyPassword(input.password, user.password_hash);
   if (locked || !passwordOk) {
     if (!locked) {
-      await getPrisma().$queryRaw`
-        SELECT app_private.record_login_failure(
-          CAST(${user.user_id} AS uuid),
-          ${config.loginMaxFailures},
-          ${config.loginLockMinutes}
-        )
-      `;
+      await authQuery(`SELECT app_private.record_login_failure($1::uuid, $2::bigint, $3::bigint)`, [
+        user.user_id,
+        config.loginMaxFailures,
+        config.loginLockMinutes,
+      ]);
     }
-    return fail();
+    return invalidLogin();
   }
 
-  await getPrisma().$queryRaw`
-    SELECT app_private.clear_login_failure(CAST(${user.user_id} AS uuid))
-  `;
+  await authQuery(`SELECT app_private.clear_login_failure($1::uuid)`, [user.user_id]);
 
-  // One active login. Signing in here signs out every older session for this person.
-  // Password changes and reset links also delete every session (see the SQL functions).
-  // The function only deletes sessions for the person named in the shop setting.
-  await withUser(user.user_id, (tx) =>
-    tx.$queryRaw`SELECT app_private.delete_user_sessions(CAST(${user.user_id} AS uuid))`,
-  );
+  let session: OpenedSession | null;
+  try {
+    session = await openSession({ phone, ip: input.ip, userAgent: input.userAgent });
+  } catch (error) {
+    if (dbMessageIncludes(error, 'login_failed')) return invalidLogin();
+    throw error;
+  }
+  if (!session) return invalidLogin();
 
-  const businesses = await businessesFor(user.user_id);
-  // No active shop: do not open a session. Same message as a bad password,
-  // so this response does not confirm that the phone belongs to someone.
-  if (businesses.length === 0) return fail();
-  const current = businesses[0];
-  if (!current) return fail();
-  const session = await openSession({
-    userId: user.user_id,
-    businessId: current.id,
-    ip: input.ip,
-    userAgent: input.userAgent,
-  });
+  const scope = {
+    businessId: session.businessId,
+    userId: session.userId,
+    sessionTokenHash: sha256(session.token),
+  };
+  const businesses = await runWithSession(scope, () => listBusinesses(session.userId));
+  const current = businesses.find((item) => item.id === session.businessId) ?? null;
+  if (!current) return invalidLogin();
 
-  if (current) {
-    await withTenant(current.id, user.user_id, (tx) =>
+  await runWithSession(scope, () =>
+    withTenant(current.id, session.userId, (tx) =>
       writeAudit(tx, {
         businessId: current.id,
-        userId: user.user_id,
+        userId: session.userId,
         action: 'LOGIN',
         entityType: 'session',
         ip: input.ip,
       }),
-    );
-  }
+    ),
+  );
 
   return {
     user: {
@@ -267,7 +269,10 @@ export async function login(input: {
   };
 }
 
-export async function logout(token: string, auth: { userId: string; businessId: string | null; ip: string | null }): Promise<void> {
+export async function logout(
+  token: string,
+  auth: { userId: string; businessId: string | null; ip: string | null },
+): Promise<void> {
   if (auth.businessId) {
     await withTenant(auth.businessId, auth.userId, (tx) =>
       writeAudit(tx, {
@@ -282,10 +287,6 @@ export async function logout(token: string, auth: { userId: string; businessId: 
   await getPrisma().$queryRaw`SELECT app_private.delete_session(${sha256(token)})`;
 }
 
-export async function listBusinesses(userId: string): Promise<PublicBusiness[]> {
-  return businessesFor(userId);
-}
-
 export async function switchBusiness(input: {
   token: string;
   userId: string;
@@ -294,11 +295,7 @@ export async function switchBusiness(input: {
   try {
     await withUser(input.userId, (tx) => {
       return tx.$queryRaw`
-        SELECT app_private.set_session_business(
-          ${sha256(input.token)},
-          CAST(${input.businessId} AS uuid),
-          CAST(${input.userId} AS uuid)
-        )
+        SELECT app_private.set_session_business(${sha256(input.token)}, CAST(${input.businessId} AS uuid))
       `;
     });
   } catch (error) {
@@ -317,7 +314,6 @@ export async function updateProfile(
   if (input.name) data.name = input.name;
   if (input.preferredLocale) data.preferredLocale = input.preferredLocale;
   if (input.email !== undefined) data.email = input.email === '' ? null : input.email;
-
   try {
     const result = await withUser(userId, (tx) =>
       tx.user.updateMany({ where: { id: userId, deletedAt: null }, data }),
@@ -341,14 +337,12 @@ export async function recoverWithCode(input: {
   const passwordHash = await hashPassword(input.newPassword);
   if (!phone) throw new DomainError('RECOVERY_FAILED', 'The recovery code was not accepted.');
   try {
-    await getPrisma().$queryRaw`
-      SELECT app_private.consume_recovery_code(
-        ${phone},
-        ${hashRecoveryCode(input.recoveryCode)},
-        ${passwordHash},
-        ${input.ip ?? ''}
-      )
-    `;
+    await authQuery(`SELECT app_private.consume_recovery_code($1, $2, $3, $4)`, [
+      phone,
+      hashRecoveryCode(input.recoveryCode),
+      passwordHash,
+      input.ip ?? '',
+    ]);
   } catch (error) {
     if (dbMessageIncludes(error, 'recovery_failed')) {
       throw new DomainError('RECOVERY_FAILED', 'The recovery code was not accepted.');
@@ -364,13 +358,11 @@ export async function resetWithToken(input: {
 }): Promise<void> {
   const passwordHash = await hashPassword(input.newPassword);
   try {
-    await getPrisma().$queryRaw`
-      SELECT * FROM app_private.consume_password_reset(
-        ${sha256(input.token)},
-        ${passwordHash},
-        ${input.ip ?? ''}
-      )
-    `;
+    await authQuery(`SELECT * FROM app_private.consume_password_reset($1, $2, $3)`, [
+      sha256(input.token),
+      passwordHash,
+      input.ip ?? '',
+    ]);
   } catch (error) {
     if (dbMessageIncludes(error, 'reset_failed')) {
       throw new DomainError('RESET_FAILED', 'This reset link is invalid or has expired.');

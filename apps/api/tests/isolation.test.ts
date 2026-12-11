@@ -1,7 +1,7 @@
 import request from 'supertest';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { app, csrfOf, registerOwner } from './helpers.js';
+import { app, csrfOf, registerOwner, sessionHash } from './helpers.js';
 
 describe('tenant isolation', () => {
   it('hides shop A from shop B and from a connection with no shop selected', async () => {
@@ -63,6 +63,12 @@ describe('tenant isolation', () => {
 
       await appUser.query('BEGIN');
       await appUser.query(`SELECT set_config('app.current_business_id', $1, true)`, [businessA]);
+      await appUser.query(`SELECT set_config('app.current_user_id', $1, true)`, [createdA.body.user.id]);
+      const forged = await appUser.query('SELECT id FROM products');
+      expect(forged.rows).toHaveLength(0);
+      await appUser.query('ROLLBACK');
+      await appUser.query('BEGIN');
+      await appUser.query(`SELECT set_config('app.session_token_hash', $1, true)`, [sessionHash(createdA)]);
       const visible = await appUser.query('SELECT id, name FROM products');
       expect(visible.rows.map((row) => row.id)).toContain(productId);
       await expect(
@@ -86,7 +92,7 @@ describe('tenant isolation', () => {
       expect(productB.status).toBe(201);
 
       await appUser.query('BEGIN');
-      await appUser.query(`SELECT set_config('app.current_business_id', $1, true)`, [businessA]);
+      await appUser.query(`SELECT set_config('app.session_token_hash', $1, true)`, [sessionHash(createdA)]);
       await expect(
         appUser.query(
           `INSERT INTO product_variants
@@ -98,7 +104,7 @@ describe('tenant isolation', () => {
       await appUser.query('ROLLBACK');
 
       await appUser.query('BEGIN');
-      await appUser.query(`SELECT set_config('app.current_business_id', $1, true)`, [businessB]);
+      await appUser.query(`SELECT set_config('app.session_token_hash', $1, true)`, [sessionHash(createdB)]);
       const hidden = await appUser.query('SELECT id FROM products WHERE id = $1', [productId]);
       expect(hidden.rows).toHaveLength(0);
       await appUser.query('ROLLBACK');
@@ -122,7 +128,8 @@ describe('tenant isolation', () => {
       // selected, the row is visible and the append-only trigger still rejects
       // the change. Without a shop, the same statement would touch zero rows.
       // The setting is session-level so a rejected statement does not hide it.
-      await admin.query(`SELECT set_config('app.current_business_id', $1, false)`, [businessA]);
+      await expect(admin.query('SELECT id FROM products')).rejects.toThrow(/permission denied/i);
+      await admin.query('SET ROLE app_owner');
       const inserted = await admin.query(
         `INSERT INTO stock_movements (business_id, variant_id, type, quantity, reason)
          SELECT business_id, id, 'ADJUSTMENT', 1, 'trigger check'
@@ -205,6 +212,7 @@ describe('tenant isolation', () => {
     const admin = new pg.Client({ connectionString: process.env.TEST_MIGRATE_DATABASE_URL });
     await admin.connect();
     try {
+      await admin.query('SET ROLE app_owner');
       const role = await admin.query(
         `SELECT role::text AS role FROM memberships WHERE user_id = $1 AND business_id = $2`,
         [staffUserId, businessId],
@@ -244,12 +252,12 @@ describe('tenant isolation', () => {
       expect(role.rows[0].rolname).toBe('app_migrator');
       expect(role.rows[0].rolbypassrls).toBe(false);
       expect(role.rows[0].rolsuper).toBe(false);
-      const products = await migrator.query('SELECT id FROM products');
-      expect(products.rows).toHaveLength(0);
-      const sales = await migrator.query('SELECT id FROM sales');
-      expect(sales.rows).toHaveLength(0);
-      const users = await migrator.query('SELECT id FROM users');
-      expect(users.rows.length).toBeGreaterThan(0);
+      await expect(migrator.query('SELECT id FROM products')).rejects.toThrow(/permission denied/i);
+      await expect(migrator.query('SELECT id FROM sales')).rejects.toThrow(/permission denied/i);
+      await expect(migrator.query('SELECT id FROM users')).rejects.toThrow(/permission denied/i);
+      await expect(migrator.query('SELECT password_hash FROM user_credentials')).rejects.toThrow(
+        /permission denied/i,
+      );
     } finally {
       await migrator.end();
     }

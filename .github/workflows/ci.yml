@@ -24,10 +24,13 @@ jobs:
     env:
       BOOTSTRAP_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
       MIGRATE_DATABASE_URL: postgresql://app_migrator:dev_only_migrator_password@localhost:5432/businessos
+      AUTH_DATABASE_URL: postgresql://app_auth:dev_only_auth_password@localhost:5432/businessos
       DATABASE_URL: postgresql://app_user:dev_only_app_user_password@localhost:5432/businessos
       TEST_DATABASE_URL: postgresql://app_user:dev_only_app_user_password@localhost:5432/businessos_test
       TEST_MIGRATE_DATABASE_URL: postgresql://app_migrator:dev_only_migrator_password@localhost:5432/businessos_test
+      TEST_AUTH_DATABASE_URL: postgresql://app_auth:dev_only_auth_password@localhost:5432/businessos_test
       APP_MIGRATE_PASSWORD: dev_only_migrator_password
+      APP_AUTH_PASSWORD: dev_only_auth_password
       APP_USER_PASSWORD: dev_only_app_user_password
       AI_READER_PASSWORD: dev_only_ai_reader_password
       WEB_ORIGIN: http://localhost:5173
