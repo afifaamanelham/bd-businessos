@@ -82,7 +82,7 @@ Owner recovery codes, shown again here only because this is demo data:
 - Nobanno: `DEMO-NOBO-0001`
 - Rangdhanu: `DEMO-RANG-0001`
 
-A real signup shows random recovery codes once and does not print them again.
+A real signup shows random recovery codes once and does not print them again. Every recovery code stops working 90 days after it was created. If a demo code stops working, `pnpm db:reset` prints a new one.
 
 Shop Helper belongs to both shops. Use the shop menu in the header to switch. Each shop's products and customers stay separate.
 
