@@ -10,4 +10,4 @@ export {
 } from './client.js';
 export { assertAuthRole, authQuery, closeAuthPool } from './auth-pool.js';
 export type { DbTx, TenantScope } from './client.js';
-export type { Prisma } from '@prisma/client';
+export type { Prisma } from './generated/prisma/client.js';
