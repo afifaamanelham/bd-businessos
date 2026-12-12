@@ -79,7 +79,15 @@ export const updateMeSchema = z
     preferredLocale: localeSchema.optional(),
     email: z.union([z.string().trim().email(), z.literal('')]).optional(),
   })
+  .strict()
   .refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update.' });
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: passwordSchema,
+  })
+  .strict();
 
 export const switchBusinessSchema = z.object({
   businessId: uuidSchema,

@@ -12,14 +12,16 @@ const migrateUrl =
   namedDatabase(process.env.MIGRATE_DATABASE_URL ?? '', 'businessos_test');
 
 beforeAll(async () => {
-  const { assertAppRole } = await import('@bd/db');
+  const { assertAppRole, assertAuthRole } = await import('@bd/db');
   await assertAppRole();
+  await assertAuthRole();
 });
 
 beforeEach(async () => {
   const client = new pg.Client({ connectionString: migrateUrl });
   await client.connect();
   try {
+    await client.query('SET ROLE app_owner');
     await client.query(`
       TRUNCATE TABLE
         sale_return_items,
@@ -42,7 +44,8 @@ beforeEach(async () => {
         user_credentials,
         users,
         businesses
-      CASCADE
+      CASCADE;
+      TRUNCATE TABLE app_private.auth_rate_limits;
     `);
   } finally {
     await client.end();

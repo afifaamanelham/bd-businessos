@@ -1,5 +1,5 @@
 import type { DbTx } from '@bd/db';
-import { withTenant } from '@bd/db';
+import { currentSessionHash, withTenant } from '@bd/db';
 import {
   DomainError,
   computeCart,
@@ -188,8 +188,10 @@ export async function createSale(
         throw new DomainError('CUSTOMER_REQUIRED', 'Choose a customer for a due sale.');
       }
 
+      const sessionHash = currentSessionHash();
       const sequenceRows = await tx.$queryRaw<Array<{ n: number }>>`
         SELECT app_private.next_invoice_number(
+          ${sessionHash},
           CAST(${actor.businessId} AS uuid),
           ${dhakaParts(soldAt).year}
         ) AS n

@@ -23,11 +23,20 @@ export function assertFlagsOff(): void {
   }
 }
 
+/** Must match `interval '12 hours'` inside app_private.start_session. */
+export const SESSION_TTL_HOURS = 12;
+export const SESSION_TTL_MS = SESSION_TTL_HOURS * 60 * 60 * 1000;
+
+if (process.env.SESSION_TTL_HOURS && process.env.SESSION_TTL_HOURS !== String(SESSION_TTL_HOURS)) {
+  throw new Error(`SESSION_TTL_HOURS is fixed at ${SESSION_TTL_HOURS}. The database sets the same limit.`);
+}
+
 export const config = {
   port: intEnv('API_PORT', 4000),
   nodeEnv: process.env.NODE_ENV ?? 'development',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
-  sessionTtlHours: intEnv('SESSION_TTL_HOURS', 12),
+  sessionTtlHours: SESSION_TTL_HOURS,
+  sessionTtlMs: SESSION_TTL_MS,
   sessionCookie: process.env.SESSION_COOKIE_NAME ?? 'bdbos_session',
   anonCsrfCookie: 'bdbos_anon_csrf',
   sameSite,

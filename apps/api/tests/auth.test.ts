@@ -78,6 +78,7 @@ describe('auth', () => {
     const admin = new pg.Client({ connectionString: process.env.TEST_MIGRATE_DATABASE_URL });
     await admin.connect();
     try {
+      await admin.query('SET ROLE app_owner');
       const row = await admin.query(
         `SELECT locked_until FROM user_credentials c JOIN users u ON u.id = c.user_id WHERE u.phone = $1`,
         ['+8801733333333'],
@@ -125,7 +126,7 @@ describe('auth', () => {
     expect(reused.status).toBe(400);
   });
 
-  it('rate limits login attempts', async () => {
+  it('rate limits login attempts and keeps the count in Postgres', async () => {
     const limited = createApp({ loginRateMax: 2 });
     const agent = request.agent(limited);
     const token = await csrfOf(agent);
@@ -133,6 +134,22 @@ describe('auth', () => {
     await login(agent, token, '01755555555', 'nope-nope');
     const blocked = await login(agent, token, '01755555555', 'nope-nope');
     expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('RATE_LIMITED');
+    const restarted = createApp({ loginRateMax: 2 });
+    const again = request.agent(restarted);
+    const stillBlocked = await login(again, await csrfOf(again), '01755555555', 'nope-nope');
+    expect(stillBlocked.status).toBe(429);
+    const owner = new pg.Client({ connectionString: process.env.TEST_MIGRATE_DATABASE_URL });
+    await owner.connect();
+    try {
+      await owner.query('SET ROLE app_owner');
+      const row = await owner.query(
+        `SELECT attempts FROM app_private.auth_rate_limits WHERE action = 'login'`,
+      );
+      expect(Number(row.rows[0]?.attempts)).toBeGreaterThanOrEqual(2);
+    } finally {
+      await owner.end();
+    }
   });
 });
 

@@ -7,12 +7,12 @@
 // Money is an integer number of poisha (1 taka = 100 poisha).
 
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum MemberRole {

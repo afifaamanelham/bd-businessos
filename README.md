@@ -58,7 +58,7 @@ pnpm dev
 
 5. Open http://localhost:5173
 
-`pnpm db:setup` creates three database roles and runs the migrations. `pnpm db:seed` fills two fictional shops. If you already seeded and want to start over:
+`pnpm db:setup` creates the database roles and runs the migrations. `pnpm db:seed` fills two fictional shops. If you already seeded and want to start over:
 
 ```powershell
 pnpm db:reset
@@ -82,7 +82,7 @@ Owner recovery codes, shown again here only because this is demo data:
 - Nobanno: `DEMO-NOBO-0001`
 - Rangdhanu: `DEMO-RANG-0001`
 
-A real signup shows random recovery codes once and does not print them again.
+A real signup shows random recovery codes once and does not print them again. Every recovery code stops working 90 days after it was created. If a demo code stops working, `pnpm db:reset` prints a new one.
 
 Shop Helper belongs to both shops. Use the shop menu in the header to switch. Each shop's products and customers stay separate.
 
@@ -148,8 +148,8 @@ These are left for later. They are not pretending to work.
 
 A free-tier sketch, when you are ready:
 
-1. **Database:** Neon free Postgres. Create the three roles yourself. `app_migrator` must be `NOSUPERUSER` and `NOBYPASSRLS`. Run `pnpm db:setup` against that host. Use the **direct** connection string, not the pooled one, so the shop setting stays inside one transaction.
-2. **API:** a free web service such as Render. Set `DATABASE_URL` to the `app_user` URL, `NODE_ENV=production`, `AI_ENABLED=false`, `SMS_ENABLED=false`, `PAYMENTS_ENABLED=false`, and `WEB_ORIGIN` to the website address. Free services sleep when idle, so the first request can be slow.
+1. **Database:** Neon free Postgres. Run `pnpm db:setup` so it creates `app_owner`, `app_migrator`, `app_auth`, `app_user`, and `ai_reader`. Use the **direct** connection string.
+2. **API:** set `DATABASE_URL` to the `app_user` URL and `AUTH_DATABASE_URL` to the `app_auth` URL. Do not put `MIGRATE_DATABASE_URL` on the API host. Set `NODE_ENV=production`, `AI_ENABLED=false`, `SMS_ENABLED=false`, `PAYMENTS_ENABLED=false`, and `WEB_ORIGIN`. Leave `TRUST_PROXY` unset.
 3. **Website:** a free static host. Build with `pnpm --filter @bd/web build` and publish the `apps/web/dist` folder. Point it at the API. If the site and API are on different hosts, set `COOKIE_SAMESITE=none` and serve both with HTTPS.
 
 Do not deploy from this task. The limits above (sleeping servers, role creation, direct database connections) need a human decision.

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useCan, useMe } from '../auth.js';
 import { Button, Field, Panel, Status, inputClass } from '../components/ui.js';
 import { api } from '../lib/api.js';
+import { forceSignOut } from '../lib/session.js';
 import { money, when } from '../lib/format.js';
 import { errorText, localName } from '../lib/text.js';
 
@@ -70,7 +71,27 @@ export function SettingsPage() {
   const canEdit = useCan('settings.manage');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const shop = me?.business;
+
+  async function onPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setPasswordError('');
+    try {
+      await api('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: form.get('currentPassword'),
+          newPassword: form.get('newPassword'),
+        }),
+      });
+      sessionStorage.setItem('bdbos_password_changed', '1');
+      forceSignOut();
+    } catch (err) {
+      setPasswordError(errorText(err, t));
+    }
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -117,6 +138,18 @@ export function SettingsPage() {
         {error ? <p className="text-sm text-red-700">{error}</p> : null}
         {message ? <p className="text-sm text-brand-800">{message}</p> : null}
         {canEdit ? <Button type="submit">{t('common.save')}</Button> : null}
+      </form>
+      <form className="mt-6 grid gap-3 border-t pt-4" onSubmit={(event) => void onPassword(event)}>
+        <h2 className="font-semibold">{t('settings.changePassword')}</h2>
+        <p className="text-sm text-slate-600">{t('settings.passwordHint')}</p>
+        <Field label={t('settings.currentPassword')}>
+          <input className={inputClass} name="currentPassword" type="password" autoComplete="current-password" required />
+        </Field>
+        <Field label={t('settings.newPassword')}>
+          <input className={inputClass} name="newPassword" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
+        </Field>
+        {passwordError ? <p className="text-sm text-red-700">{passwordError}</p> : null}
+        <Button type="submit">{t('settings.changePassword')}</Button>
       </form>
     </Panel>
   );
