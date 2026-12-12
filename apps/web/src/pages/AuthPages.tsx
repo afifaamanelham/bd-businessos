@@ -1,10 +1,23 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMe } from '../auth.js';
 import { Button, Field, inputClass } from '../components/ui.js';
 import { api, rememberCsrf } from '../lib/api.js';
 import { errorText } from '../lib/text.js';
+
+// StrictMode mounts, cleans up, and mounts again. Removing the flag inside
+// useState runs on the first mount, so the second mount would miss it.
+// Remember the flag here until the extra mount has finished.
+let passwordChangedLatch = false;
+
+function readPasswordChangedNotice(): boolean {
+  if (sessionStorage.getItem('bdbos_password_changed') === '1') {
+    sessionStorage.removeItem('bdbos_password_changed');
+    passwordChangedLatch = true;
+  }
+  return passwordChangedLatch;
+}
 
 function LanguageButton() {
   const { i18n, t } = useTranslation();
@@ -46,11 +59,14 @@ export function LoginPage() {
   const { refresh } = useMe();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const [passwordChanged] = useState(() => {
-    if (sessionStorage.getItem('bdbos_password_changed') !== '1') return false;
-    sessionStorage.removeItem('bdbos_password_changed');
-    return true;
-  });
+  const [passwordChanged] = useState(readPasswordChangedNotice);
+  useEffect(() => {
+    if (!passwordChanged) return;
+    const timer = window.setTimeout(() => {
+      passwordChangedLatch = false;
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [passwordChanged]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -81,6 +81,13 @@ export async function bootstrap(): Promise<void> {
     await db.connect();
     try {
       await db.query('GRANT USAGE, CREATE ON SCHEMA public TO app_migrator');
+      // PUBLIC can create temporary tables by default. A temp table named
+      // sessions would be searched before public.sessions inside an unqualified
+      // security-definer function. Shop logins must not have TEMP.
+      await db.query(`REVOKE TEMPORARY ON DATABASE ${name} FROM PUBLIC`);
+      await db.query(`REVOKE TEMPORARY ON DATABASE ${name} FROM app_user, ai_reader`);
+      await db.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
+      await db.query('REVOKE CREATE ON SCHEMA public FROM app_user, app_auth, ai_reader');
       try {
         await db.query('ALTER SCHEMA public OWNER TO app_owner');
       } catch (error) {

@@ -230,6 +230,7 @@
   "errors": {
     "VALIDATION": "Please check the form and try again.",
     "INVALID_CREDENTIALS": "Invalid phone or password.",
+    "PASSWORD": "The current password is wrong.",
     "CSRF": "Security check failed. Refresh the page and try again.",
     "FORBIDDEN": "You do not have permission to do that.",
     "STOCK_INSUFFICIENT": "Not enough stock for that sale.",

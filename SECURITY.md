@@ -5,17 +5,19 @@ It is written for someone setting the project up, not as a formal audit.
 
 ## Database roles
 
-Postgres has five roles. The bootstrap script creates them: `app_owner` (no login, owns the tables), `app_migrator` (must `SET ROLE app_owner`), `app_auth` (sign-in), `app_user` (shop queries), and `ai_reader` (select only, and only with a live session hash).
+Postgres has five roles. The bootstrap script creates them.
 
 | Role | Who uses it | Important limits |
 | --- | --- | --- |
-| `app_migrator` | `pnpm db:migrate` only | Owns the tables. `NOBYPASSRLS`. Policies on the login tables let the security-definer functions run. Shop tables still need a shop id. The API refuses to start if it is connected as this role. |
-| `app_user` | The API | `NOSUPERUSER`, `NOBYPASSRLS`, not the table owner. This is the role in `DATABASE_URL`. The API also refuses to start if this role is a superuser. |
-| `ai_reader` | Nobody yet | `SELECT` only, `NOBYPASSRLS`. AI features are not built. |
+| `app_owner` | Nobody connects as this role | `NOLOGIN`. Owns the tables, the functions, and the schemas. Security-definer functions run as this role. |
+| `app_migrator` | `pnpm db:migrate` only | Login. Member of `app_owner` with `INHERIT FALSE, SET TRUE`. It must `SET ROLE app_owner` before it can change tables. Before that, it cannot read password hashes, sessions, or recovery codes. `NOBYPASSRLS`. Its password is not an API setting. |
+| `app_auth` | The API, before a session exists | Login, registration, recovery, reset, and opening a session. `AUTH_DATABASE_URL`. |
+| `app_user` | The API, after a session exists | Shop queries. `DATABASE_URL`. `NOSUPERUSER`, `NOBYPASSRLS`, not the table owner. No `TEMP` on the database, and no `CREATE` on schema `public`. |
+| `ai_reader` | Nobody yet | `SELECT` only, and only rows for a live session hash. Same `TEMP` and `CREATE` limits as `app_user`. `AI_ENABLED` stays false. |
 
-`app_migrator` does not bypass row level security. Login, registration, sessions, recovery codes, password resets, and invoice numbers run as that role through security-definer functions. Those functions are allowed by policies that apply only to `app_migrator` on the login tables (`users`, `user_credentials`, `sessions`, `recovery_codes`) and on the few tables those functions also write (`businesses`, `memberships`, `audit_logs`, `password_reset_tokens`, `invoice_counters`).
+`app_owner` policies are `USING (true)` so the security-definer functions can see the rows they need. Those functions are still the only path to password hashes, session hashes, and recovery codes. `app_user` and `ai_reader` have no privileges on those columns.
 
-A direct connection as `app_migrator` with no shop setting still sees zero products, sales, and dues. It can read users, password hashes, and sessions, because login has to. It also owns the tables, so someone with that password can turn row level security off. Treat the migrator password as a full database secret. The API never uses it.
+After `SET ROLE app_owner`, the migration login can read every row and can turn row level security off. Treat that password as a full database secret. The API never uses it.
 
 ## How a request is isolated
 
@@ -37,9 +39,11 @@ SELECT set_config('app.session_token_hash', <sha-256 of the cookie>, true);
 
 The third argument `true` means the setting lasts only until the transaction ends. A later request on the same pooled connection does not keep the previous shop.
 
+`app.current_user_id` and `app.current_business_id` are not used. Setting them does not reveal another shop.
+
 A Prisma extension also adds `businessId` to tenant queries. That is a second check. The database policy is the one that actually blocks a bad query.
 
-Anyone who has the `app_user` password can set the shop id themselves and read any shop. That password must stay on the server. Shop staff never receive a database login.
+The `app_user` password must stay on the server. Shop staff never receive a database login. That password alone does not choose a shop: the cookie hash has to match a live session row.
 
 Child rows use a foreign key that includes `business_id`, so a product in shop A cannot point at a category in shop B.
 
@@ -47,7 +51,7 @@ Child rows use a foreign key that includes `business_id`, so a product in shop A
 
 Passwords are not on the `users` table. They live in `user_credentials`, which `app_user` cannot read. Sessions and recovery codes are the same: no direct privileges, row level security with no policy.
 
-These functions in the `app_private` schema do the pre-login work. They run as `app_migrator` and are the only way in:
+These functions in the `app_private` schema do the pre-login work. They run as `app_owner` and only `app_auth` may call them:
 
 - look up a phone number and check the password hash in the API (argon2id)
 - register an owner, shop, and recovery codes
@@ -68,7 +72,7 @@ Logging out deletes that session. Changing a password, using a recovery code, or
 
 Turning someone off in one shop deletes sessions that were using that shop, including a session that had not picked a shop. A session already open on a different shop stays, and that person can keep working there. They cannot switch back into the shop that turned them off. If it was their only shop, every session is deleted and a new login is refused. Turning them back on lets them sign in again. Every request checks that the session's shop membership is still active. If it is not, the API returns 401 and the screen goes to the sign-in page.
 
-`delete_user_sessions` only runs for the person named in `app.current_user_id`. `revoke_shop_access` only runs when that person is an owner of the shop in the call. A raw query as `app_user`, with no user set, cannot end someone else's session.
+`revoke_shop_access` and `revoke_member_sessions` take the SHA-256 of the caller's cookie. A forged `app.current_user_id` does not end someone else's session. A raw query as `app_user` cannot call the sign-in functions.
 
 Cashiers do not receive cost or profit. The API removes `costPricePoisha`, `averageCostPoisha`, `unitCostPoisha`, and `grossProfitPoisha` unless the role has `costs.view` (owner, manager, and accountant).
 
@@ -87,6 +91,12 @@ Owner self-service recovery uses one-time codes created at signup. They are hash
 ## Money and stock records
 
 `stock_movements`, `customer_ledger_entries`, `payments`, and `audit_logs` are append-only. `app_user` can select and insert, not update or delete. Triggers reject update and delete even for the table owner. Sales and returns are also insert-only. A correction is a new reversing row, not an edit. Nothing cascades a delete onto financial rows.
+
+## Temporary tables
+
+Security-definer functions name every table with its schema (`public.sessions`, `public.users`, `app_private.auth_rate_limits`, and the rest). Each one sets `search_path = pg_catalog, public, pg_temp`, so a temporary table is searched last. `TEMP` is revoked from `PUBLIC` on the database, and `app_user` and `ai_reader` have no direct `TEMP` grant. They also cannot `CREATE` in schema `public`.
+
+New functions created by `app_owner` are not executable by `PUBLIC`. The revoke is global (`ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` while `SET ROLE app_owner` is active). Execute is then granted by name to `app_auth`, `app_user`, or `ai_reader`.
 
 ## What is intentionally off
 

@@ -44,6 +44,10 @@ export function MeProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  // Apply the saved profile language when the profile arrives.
+  // Leave i18n out of the dependency list. The Settings language button updates
+  // i18n itself; running this again would put the old profile language back
+  // and the form would not switch until a reload.
   useEffect(() => {
     const locale = query.data?.user.preferredLocale;
     if (!isSignedOut() && locale && i18n.language !== locale) {
@@ -51,7 +55,7 @@ export function MeProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('bdbos_locale', locale);
       document.documentElement.lang = locale;
     }
-  }, [query.data, i18n]);
+  }, [query.data]);
 
   const me = signedOut ? null : (query.data ?? null);
 

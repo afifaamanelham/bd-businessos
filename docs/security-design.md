@@ -9,7 +9,7 @@ A custom Postgres setting is not an identity. `app_user` can set `app.current_us
 1. Before a session exists, the connection logged in as `app_auth`. The in-function check uses `session_user`, not `current_user`. Inside a `SECURITY DEFINER` function, `current_user` is the owner (`app_owner`), so a `current_user` check would reject `app_auth` itself. `SET ROLE` does not change `session_user`. The exact login name is used rather than membership, so a later accidental grant of `app_auth` would not be enough.
 2. After a session exists, the proof is the SHA-256 of the session cookie. Policies read `app.session_token_hash`. They ignore user-id settings.
 
-Execute privileges are the primary control. `PUBLIC` cannot execute new `app_private` functions. Auth functions are granted only to `app_auth`.
+Execute privileges are the primary control. While `SET ROLE app_owner` is active, `ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` (with no schema clause) records a global default. A function `app_owner` creates later is not executable by `app_user` until someone grants it. Auth functions are granted only to `app_auth`. Shop helpers are granted by name to `app_user` and, where a policy needs them, to `ai_reader`.
 
 `app_user` and `ai_reader` are not members of `app_auth` or `app_owner`, are not superusers, and cannot `SET ROLE app_auth` or `SET SESSION AUTHORIZATION`.
 
@@ -57,6 +57,18 @@ DATABASE_URL=postgresql://app_user:dev_only_app_user_password@localhost:5432/bus
 ```
 
 Do not put `MIGRATE_DATABASE_URL` on the API host.
+
+## Temporary tables
+
+Postgres searches the caller's temporary schema first when `search_path` does not mention `pg_temp`. A shop login could `CREATE TEMP TABLE sessions`, copy another shop's ids into it, `GRANT SELECT` to `app_owner`, and an unqualified `FROM sessions` inside a security-definer function would read that table. Policies would then treat the caller as the other shop.
+
+The defense is three layers, and the tests check them separately:
+
+1. Every table reference inside every `SECURITY DEFINER` function is schema-qualified (`public.sessions`, `public.memberships`, `public.users`, `public.user_credentials`, `public.businesses`, `public.recovery_codes`, `public.password_reset_tokens`, `public.audit_logs`, `public.invoice_counters`, `app_private.auth_rate_limits`).
+2. Every such function sets `search_path = pg_catalog, public, pg_temp`. Listing `pg_temp` puts it last. Leaving it out would put it first.
+3. `REVOKE TEMPORARY ON DATABASE ... FROM PUBLIC` and from `app_user` and `ai_reader`, in bootstrap and in the migration, so those logins cannot create a temporary table. `CREATE` on schema `public` is revoked from `PUBLIC`, `app_user`, `app_auth`, and `ai_reader`.
+
+Giving `TEMP` back for a test still fails the shop-B read, the shop-B insert, the shop-B owner read, the membership change, and `issue_password_reset`. Schema qualification and `search_path` do that on their own. `app_user` and `ai_reader` are both checked. Functions stay owned by `app_owner`.
 
 ## Residual risks
 
