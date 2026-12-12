@@ -51,20 +51,30 @@ Child rows use a foreign key that includes `business_id`, so a product in shop A
 
 Passwords are not on the `users` table. They live in `user_credentials`, which `app_user` cannot read. Sessions and recovery codes are the same: no direct privileges, row level security with no policy.
 
-These functions in the `app_private` schema do the pre-login work. They run as `app_owner` and only `app_auth` may call them:
+These functions in the `app_private` schema run as `app_owner`. Execute is granted by name.
 
-- look up a phone number and check the password hash in the API (argon2id)
+Only `app_auth` may call:
+
+- sign in: look up a phone number, check the password hash in the API (argon2id), and start a session
 - register an owner, shop, and recovery codes
-- create, read, and delete sessions
+- use a recovery code or a password reset
+- apply rate limits and the lock after failed logins
+- change a password
+
+`app_user` may call:
+
+- read or end the current session
 - list the shops a person belongs to
-- use a recovery code or a staff reset link
 - take the next invoice number, after checking the shop setting matches
+- the shop-staff helpers that check the session hash (choose a shop, add a person, turn someone off, or issue a staff reset link)
 
 A failed login always returns "Invalid phone or password." The message is the same when the phone does not exist, the password is wrong, the account is locked, or the person has no active shop. Five failures lock the account for 15 minutes. The login route is also rate limited per IP.
 
 ## Sessions and CSRF
 
 The session id is a random token stored only as a SHA-256 hash. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` in production.
+
+A session lasts 12 hours, enforced by the database itself, and the browser cookie uses the same 12-hour lifetime.
 
 A person has one active login. Signing in deletes that person's older sessions, so a stolen cookie stops working after they sign in again. A shop computer and a phone cannot stay signed in at the same time. Signing in on one signs the other out. That is deliberate for a small shop.
 
