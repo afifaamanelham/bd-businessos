@@ -1,5 +1,8 @@
 {
-  "app": { "name": "BD BusinessOS" },
+  "app": {
+    "name": "BD BusinessOS",
+    "demoReadOnly": "This is a public demo. You can look around, but changes are turned off."
+  },
   "nav": {
     "dashboard": "Dashboard",
     "pos": "Sell",

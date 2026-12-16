@@ -31,12 +31,12 @@ Sessions last 12 hours. `start_session` sets `expires_at = now() + interval '12 
 
 1. Recovery codes expire after 90 days, fixed inside the database function.
 2. Postgres rate limit: 20 attempts per 15 minutes per IP per action. No Redis. `express-rate-limit` is removed once replaced.
-3. Sessions stay 12 hours absolute, one active login per person.
+3. Real shop sessions stay 12 hours absolute, one active login per person. The six fictional demo phones each get a separate 2-hour session, and a new demo login does not delete the others.
 4. Changing a password signs the person out everywhere, including this browser.
 5. `app_migrator` stays a login that must `SET ROLE app_owner`. Its password is not an API variable.
 6. Prisma 7.10.1 with `@prisma/adapter-pg`, last commit. Not Prisma 8.
 7. Zod 4.6.6 or newer.
-8. `TRUST_PROXY` stays unset.
+8. `trust proxy` stays false. The API does not read `X-Forwarded-For`. On Render (`RENDER=true`) the login rate limit uses `CF-Connecting-IP`, then `True-Client-IP`. Cloudflare sets those and rejects or overwrites a client-supplied copy.
 9. Keep `ai_reader`, with shop reads only through a live session hash. `AI_ENABLED` stays false.
 
 ## Migration

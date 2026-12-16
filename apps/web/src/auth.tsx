@@ -17,6 +17,7 @@ export interface Me {
   } | null;
   businesses: Array<{ id: string; name: string; role: string; city: string | null }>;
   permissions: string[];
+  readOnly?: boolean;
 }
 
 const MeContext = createContext<{ me: Me | null; loading: boolean; refresh: () => Promise<void> }>({
@@ -49,6 +50,7 @@ export function MeProvider({ children }: { children: ReactNode }) {
   // i18n itself; running this again would put the old profile language back
   // and the form would not switch until a reload.
   useEffect(() => {
+    if (query.data?.readOnly) return;
     const locale = query.data?.user.preferredLocale;
     if (!isSignedOut() && locale && i18n.language !== locale) {
       void i18n.changeLanguage(locale);

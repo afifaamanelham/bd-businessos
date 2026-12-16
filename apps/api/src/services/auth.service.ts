@@ -1,6 +1,19 @@
-import { authQuery, getPrisma, runWithSession, withTenant, withUser, currentSessionHash } from '@bd/db';
+import {
+  authQuery,
+  getPrisma,
+  runWithSession,
+  withTenant,
+  withUser,
+  currentSessionHash,
+} from '@bd/db';
 import { DomainError, normalizeBdPhone, type Role } from '@bd/shared';
 import { config } from '../config.js';
+import {
+  DEMO_READONLY_CODE,
+  DEMO_READONLY_MESSAGE,
+  DEMO_SESSION_TTL_MS,
+  isDemoPhone,
+} from '../demo.js';
 import { AppError } from '../errors.js';
 import { writeAudit } from '../lib/audit.js';
 import { dbMessageIncludes } from '../lib/db-error.js';
@@ -61,6 +74,16 @@ function invalidLogin(): never {
   throw new AppError(401, 'INVALID_CREDENTIALS', INVALID_LOGIN);
 }
 
+function rejectDemoReadonly(error: unknown): void {
+  if (dbMessageIncludes(error, 'demo_readonly')) {
+    throw new AppError(403, DEMO_READONLY_CODE, DEMO_READONLY_MESSAGE);
+  }
+}
+
+function sessionTtlMs(phone: string): number {
+  return isDemoPhone(phone) ? DEMO_SESSION_TTL_MS : config.sessionTtlMs;
+}
+
 async function openSession(input: {
   phone: string;
   ip: string | null;
@@ -106,6 +129,7 @@ export async function registerOwner(input: {
   recoveryCodes: string[];
   token: string;
   csrfToken: string;
+  sessionTtlMs: number;
 }> {
   const codes = input.recoveryCodes ?? Array.from({ length: 8 }, () => generateRecoveryCode());
   const passwordHash = await hashPassword(input.password);
@@ -177,6 +201,7 @@ export async function registerOwner(input: {
     recoveryCodes: codes,
     token: session.token,
     csrfToken: session.csrfToken,
+    sessionTtlMs: sessionTtlMs(input.phone),
   };
 }
 
@@ -191,6 +216,7 @@ export async function login(input: {
   businesses: PublicBusiness[];
   token: string;
   csrfToken: string;
+  sessionTtlMs: number;
 }> {
   const phone = normalizeBdPhone(input.phone);
   if (!phone) {
@@ -212,7 +238,11 @@ export async function login(input: {
   const lockedUntil = user.locked_until ? new Date(user.locked_until) : null;
   const locked = lockedUntil !== null && lockedUntil.getTime() > Date.now();
   const passwordOk = await verifyPassword(input.password, user.password_hash);
-  if (locked || !passwordOk) {
+  const demo = isDemoPhone(phone);
+  // A wrong password on a shared demo login must not lock every visitor out.
+  if (demo) {
+    if (!passwordOk) return invalidLogin();
+  } else if (locked || !passwordOk) {
     if (!locked) {
       await authQuery(`SELECT app_private.record_login_failure($1::uuid, $2::bigint, $3::bigint)`, [
         user.user_id,
@@ -266,6 +296,7 @@ export async function login(input: {
     businesses,
     token: session.token,
     csrfToken: session.csrfToken,
+    sessionTtlMs: sessionTtlMs(phone),
   };
 }
 
@@ -344,6 +375,7 @@ export async function recoverWithCode(input: {
       input.ip ?? '',
     ]);
   } catch (error) {
+    rejectDemoReadonly(error);
     if (dbMessageIncludes(error, 'recovery_failed')) {
       throw new DomainError('RECOVERY_FAILED', 'The recovery code was not accepted.');
     }
@@ -364,6 +396,7 @@ export async function resetWithToken(input: {
       input.ip ?? '',
     ]);
   } catch (error) {
+    rejectDemoReadonly(error);
     if (dbMessageIncludes(error, 'reset_failed')) {
       throw new DomainError('RESET_FAILED', 'This reset link is invalid or has expired.');
     }
@@ -395,11 +428,16 @@ export async function changePassword(input: {
   if (!(await verifyPassword(input.currentPassword, row.password_hash))) {
     throw new DomainError('PASSWORD', 'The current password is wrong.');
   }
-  await authQuery(`SELECT app_private.replace_password($1, $2, $3)`, [
-    tokenHash,
-    await hashPassword(input.newPassword),
-    input.ip ?? '',
-  ]);
+  try {
+    await authQuery(`SELECT app_private.replace_password($1, $2, $3)`, [
+      tokenHash,
+      await hashPassword(input.newPassword),
+      input.ip ?? '',
+    ]);
+  } catch (error) {
+    rejectDemoReadonly(error);
+    throw error;
+  }
 }
 
 export async function readBusiness(businessId: string, userId: string) {

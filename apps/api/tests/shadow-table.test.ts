@@ -171,7 +171,9 @@ async function tokenCount(database: string, resetHash: string): Promise<number> 
 }
 
 async function grantTemp(database: string, role: 'app_user' | 'ai_reader'): Promise<void> {
-  const admin = new pg.Client({ connectionString: databaseUrl(process.env.BOOTSTRAP_DATABASE_URL, 'postgres') });
+  const admin = new pg.Client({
+    connectionString: databaseUrl(process.env.BOOTSTRAP_DATABASE_URL, 'postgres'),
+  });
   await admin.connect();
   try {
     await admin.query(`GRANT TEMPORARY ON DATABASE ${database} TO ${role}`);
@@ -181,7 +183,9 @@ async function grantTemp(database: string, role: 'app_user' | 'ai_reader'): Prom
 }
 
 async function revokeTemp(database: string, role: 'app_user' | 'ai_reader'): Promise<void> {
-  const admin = new pg.Client({ connectionString: databaseUrl(process.env.BOOTSTRAP_DATABASE_URL, 'postgres') });
+  const admin = new pg.Client({
+    connectionString: databaseUrl(process.env.BOOTSTRAP_DATABASE_URL, 'postgres'),
+  });
   await admin.connect();
   try {
     await admin.query(`REVOKE TEMPORARY ON DATABASE ${database} FROM ${role}`);
@@ -238,7 +242,8 @@ describe('temporary table shadowing', () => {
           .replace(/'(?:[^']|'')*'/g, "''")
           .replace(/\b(?:public|app_private|pg_catalog|pg_temp)\.(\w+)/g, 'QUAL_$1');
         for (const table of TABLES) {
-          if (new RegExp(`\\b${table}\\b`, 'i').test(stripped)) bare.push(`${row.proname}:${table}`);
+          if (new RegExp(`\\b${table}\\b`, 'i').test(stripped))
+            bare.push(`${row.proname}:${table}`);
         }
       }
       expect(bare).toEqual([]);
@@ -263,9 +268,13 @@ describe('temporary table shadowing', () => {
       const client = new pg.Client({ connectionString: roleUrl(database, role) });
       await client.connect();
       try {
-        await expect(client.query('CREATE TABLE public._should_fail (id int)')).rejects.toThrow(/permission denied/i);
+        await expect(client.query('CREATE TABLE public._should_fail (id int)')).rejects.toThrow(
+          /permission denied/i,
+        );
         if (role !== 'app_auth') {
-          await expect(client.query('CREATE TEMP TABLE _should_fail (id int)')).rejects.toThrow(/permission denied/i);
+          await expect(client.query('CREATE TEMP TABLE _should_fail (id int)')).rejects.toThrow(
+            /permission denied/i,
+          );
         }
       } finally {
         await client.end();
@@ -275,7 +284,9 @@ describe('temporary table shadowing', () => {
     const shop = new pg.Client({ connectionString: roleUrl(database, 'app_user') });
     await shop.connect();
     try {
-      await expect(shop.query('SELECT app_private._default_acl_probe()')).rejects.toThrow(/permission denied/i);
+      await expect(shop.query('SELECT app_private._default_acl_probe()')).rejects.toThrow(
+        /permission denied/i,
+      );
     } finally {
       await shop.end();
     }
@@ -308,7 +319,9 @@ describe('temporary table shadowing', () => {
 
   it('reproduces the shadow on a PR #11 database, then the new migration closes it', async () => {
     const name = 'businessos_shadow_upgrade';
-    const admin = new pg.Client({ connectionString: databaseUrl(process.env.BOOTSTRAP_DATABASE_URL, 'postgres') });
+    const admin = new pg.Client({
+      connectionString: databaseUrl(process.env.BOOTSTRAP_DATABASE_URL, 'postgres'),
+    });
     await admin.connect();
     try {
       await admin.query(
@@ -322,7 +335,9 @@ describe('temporary table shadowing', () => {
     } finally {
       await admin.end();
     }
-    const setup = new pg.Client({ connectionString: databaseUrl(process.env.BOOTSTRAP_DATABASE_URL, name) });
+    const setup = new pg.Client({
+      connectionString: databaseUrl(process.env.BOOTSTRAP_DATABASE_URL, name),
+    });
     await setup.connect();
     try {
       await setup.query('GRANT USAGE, CREATE ON SCHEMA public TO app_migrator');
@@ -335,7 +350,9 @@ describe('temporary table shadowing', () => {
     await migrator.connect();
     try {
       for (const file of OLD_MIGRATIONS) {
-        await migrator.query(readFileSync(path.join(repoRoot, 'packages/db/prisma/migrations', file), 'utf8'));
+        await migrator.query(
+          readFileSync(path.join(repoRoot, 'packages/db/prisma/migrations', file), 'utf8'),
+        );
       }
       await migrator.query('RESET ROLE');
       const auth = new pg.Client({ connectionString: roleUrl(name, 'app_auth') });
@@ -409,7 +426,10 @@ describe('temporary table shadowing', () => {
 
       await migrator.query(
         readFileSync(
-          path.join(repoRoot, 'packages/db/prisma/migrations/20261204240000_definer_search_path/migration.sql'),
+          path.join(
+            repoRoot,
+            'packages/db/prisma/migrations/20261204240000_definer_search_path/migration.sql',
+          ),
           'utf8',
         ),
       );
@@ -443,12 +463,32 @@ describe('temporary table shadowing', () => {
       const denied = new pg.Client({ connectionString: roleUrl(name, 'app_user') });
       await denied.connect();
       try {
-        await expect(denied.query('CREATE TEMP TABLE _should_fail (id int)')).rejects.toThrow(/permission denied/i);
-        await expect(denied.query('CREATE TABLE public._should_fail (id int)')).rejects.toThrow(/permission denied/i);
+        await expect(denied.query('CREATE TEMP TABLE _should_fail (id int)')).rejects.toThrow(
+          /permission denied/i,
+        );
+        await expect(denied.query('CREATE TABLE public._should_fail (id int)')).rejects.toThrow(
+          /permission denied/i,
+        );
       } finally {
         await denied.end();
       }
     } finally {
+      // Replaying the older function migration puts start_session back to the
+      // one-session version. Restore the demo visitor functions so later tests
+      // see the migrated database.
+      await migrator
+        .query(
+          readFileSync(
+            path.join(
+              repoRoot,
+              'packages/db/prisma/migrations/20261216190000_demo_visitor_sessions/migration.sql',
+            ),
+            'utf8',
+          ),
+        )
+        .catch((error: unknown) => {
+          console.error(error);
+        });
       await migrator.query('RESET ROLE').catch(() => undefined);
       await migrator.end();
     }

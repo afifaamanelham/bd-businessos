@@ -23,12 +23,17 @@ export function assertFlagsOff(): void {
   }
 }
 
-/** Must match `interval '12 hours'` inside app_private.start_session. */
+/**
+ * Real shop sessions. Must match the non-demo branch of app_private.start_session.
+ * Demo visitors use a separate 2-hour limit.
+ */
 export const SESSION_TTL_HOURS = 12;
 export const SESSION_TTL_MS = SESSION_TTL_HOURS * 60 * 60 * 1000;
 
 if (process.env.SESSION_TTL_HOURS && process.env.SESSION_TTL_HOURS !== String(SESSION_TTL_HOURS)) {
-  throw new Error(`SESSION_TTL_HOURS is fixed at ${SESSION_TTL_HOURS}. The database sets the same limit.`);
+  throw new Error(
+    `SESSION_TTL_HOURS is fixed at ${SESSION_TTL_HOURS}. The database sets the same limit.`,
+  );
 }
 
 export const config = {

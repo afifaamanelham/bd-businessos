@@ -139,6 +139,7 @@ export function SettingsPage() {
         {message ? <p className="text-sm text-brand-800">{message}</p> : null}
         {canEdit ? <Button type="submit">{t('common.save')}</Button> : null}
       </form>
+      {me?.readOnly ? null : (
       <form className="mt-6 grid gap-3 border-t pt-4" onSubmit={(event) => void onPassword(event)}>
         <h2 className="font-semibold">{t('settings.changePassword')}</h2>
         <p className="text-sm text-slate-600">{t('settings.passwordHint')}</p>
@@ -151,6 +152,7 @@ export function SettingsPage() {
         {passwordError ? <p className="text-sm text-red-700">{passwordError}</p> : null}
         <Button type="submit">{t('settings.changePassword')}</Button>
       </form>
+      )}
     </Panel>
   );
 }

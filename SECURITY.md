@@ -68,7 +68,7 @@ Only `app_auth` may call:
 - take the next invoice number, after checking the shop setting matches
 - the shop-staff helpers that check the session hash (choose a shop, add a person, turn someone off, or issue a staff reset link)
 
-A failed login always returns "Invalid phone or password." The message is the same when the phone does not exist, the password is wrong, the account is locked, or the person has no active shop. Five failures lock the account for 15 minutes. The login route is also rate limited per IP.
+A failed login always returns "Invalid phone or password." The message is the same when the phone does not exist, the password is wrong, the account is locked, or the person has no active shop. Five failures lock the account for 15 minutes. The six fictional demo phones are the exception: a wrong password does not lock that shared account, and the database ignores a lock that is already there. The login route is also rate limited per client address. Off Render that address is the socket. On Render it is `CF-Connecting-IP`, or `True-Client-IP` if that is the header Cloudflare sent. `X-Forwarded-For` is never used, and `trust proxy` stays off, so a caller cannot pick the address by sending that header.
 
 ## Sessions and CSRF
 
@@ -76,7 +76,9 @@ The session id is a random token stored only as a SHA-256 hash. The cookie is `H
 
 A session lasts 12 hours, enforced by the database itself, and the browser cookie uses the same 12-hour lifetime.
 
-A person has one active login. Signing in deletes that person's older sessions, so a stolen cookie stops working after they sign in again. A shop computer and a phone cannot stay signed in at the same time. Signing in on one signs the other out. That is deliberate for a small shop.
+A real shop has one active login per person. Signing in deletes that person's older sessions, so a stolen cookie stops working after they sign in again. A shop computer and a phone cannot stay signed in at the same time. Signing in on one signs the other out. That is deliberate for a small shop.
+
+The six fictional demo phones are different. Each visitor gets a separate session that lasts 2 hours, and a new visitor does not delete the others. Signing out deletes only that visitor's session. Those sessions can read the shop. The API rejects every other change, including passwords, recovery codes, products, customers, staff, settings, stock, and sales. Hiding a button is not the control. The database also refuses to change a demo password or to lock the shared account.
 
 Logging out deletes that session. Changing a password, using a recovery code, or opening a staff reset link deletes every session.
 
