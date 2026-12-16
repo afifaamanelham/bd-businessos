@@ -1,10 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { ZodType } from 'zod';
+import { renderHostsThisProcess, trustedClientAddress } from './client-address.js';
 import { AppError } from './errors.js';
 
-export function asyncRoute(
-  fn: (req: Request, res: Response, next: NextFunction) => Promise<void>,
-) {
+export function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction): void => {
     fn(req, res, next).catch(next);
   };
@@ -30,7 +29,10 @@ export function validateBody<T>(schema: ZodType<T>) {
 }
 
 export function clientIp(req: Request): string | null {
-  const value = req.ip?.trim();
-  if (!value) return null;
-  return value.slice(0, 80);
+  return trustedClientAddress({
+    render: renderHostsThisProcess(),
+    cfConnectingIp: req.get('cf-connecting-ip'),
+    trueClientIp: req.get('true-client-ip'),
+    socketIp: req.ip,
+  });
 }

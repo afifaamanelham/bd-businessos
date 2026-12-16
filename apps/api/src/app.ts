@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { errorHandler } from './errors.js';
 import { asyncRoute } from './http.js';
 import { sha256 } from './lib/tokens.js';
+import { rejectDemoWrites } from './middleware/demo-guard.js';
 import { attachAuth, csrfProtection } from './middleware/security.js';
 import { authRouter } from './routes/auth.routes.js';
 import { shopRouter } from './routes/shop.routes.js';
@@ -17,6 +18,10 @@ import { shopRouter } from './routes/shop.routes.js';
 export function createApp(options?: { loginRateMax?: number }): express.Express {
   const app = express();
   app.disable('x-powered-by');
+  // One hop would still honor a caller-supplied X-Forwarded-For when the
+  // request does not actually pass through that many proxies. Leave this off.
+  // Client addresses for rate limits are chosen in clientIp.
+  app.set('trust proxy', false);
   app.use(helmet());
   app.use(
     cors({
@@ -55,6 +60,7 @@ export function createApp(options?: { loginRateMax?: number }): express.Express 
       .catch(next);
   });
   app.use(csrfProtection);
+  app.use(rejectDemoWrites);
 
   app.get(
     '/api/health',

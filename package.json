@@ -23,7 +23,9 @@
   },
   "pnpm": {
     "overrides": {
-      "effect": "3.22.6"
+      "effect": "3.22.6",
+      "tinypool": "2.1.2",
+      "vite": "^6.4.4"
     },
     "onlyBuiltDependencies": [
       "@embedded-postgres/linux-x64",

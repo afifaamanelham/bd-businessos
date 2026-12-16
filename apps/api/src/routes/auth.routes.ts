@@ -10,6 +10,7 @@ import {
   updateMeSchema,
   permissionsForRole,
 } from '@bd/shared';
+import { isDemoPhone, permissionsForDemo } from '../demo.js';
 import { config, isTest } from '../config.js';
 import { AppError } from '../errors.js';
 import { asyncRoute, clientIp, validateBody } from '../http.js';
@@ -20,7 +21,10 @@ import * as auth from '../services/auth.service.js';
 
 const RATE_WINDOW_SECONDS = 15 * 60;
 
-function attemptLimit(action: 'login' | 'register' | 'recover' | 'reset' | 'change-password', max: number) {
+function attemptLimit(
+  action: 'login' | 'register' | 'recover' | 'reset' | 'change-password',
+  max: number,
+) {
   return asyncRoute(async (req, _res, next) => {
     try {
       await authQuery(`SELECT app_private.enforce_rate_limit($1, $2, $3::bigint, $4::bigint)`, [
@@ -49,8 +53,12 @@ function cookieOptions(maxAge: number) {
   } as const;
 }
 
-function setSession(res: import('express').Response, token: string): void {
-  res.cookie(config.sessionCookie, token, cookieOptions(config.sessionTtlMs));
+function setSession(
+  res: import('express').Response,
+  token: string,
+  maxAge = config.sessionTtlMs,
+): void {
+  res.cookie(config.sessionCookie, token, cookieOptions(maxAge));
 }
 
 function clearSession(res: import('express').Response): void {
@@ -89,7 +97,7 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
         ip: clientIp(req),
         userAgent: req.get('user-agent') ?? null,
       });
-      setSession(res, result.token);
+      setSession(res, result.token, result.sessionTtlMs);
       res.status(201).json({
         user: result.user,
         business: result.business,
@@ -110,7 +118,7 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
         ip: clientIp(req),
         userAgent: req.get('user-agent') ?? null,
       });
-      setSession(res, result.token);
+      setSession(res, result.token, result.sessionTtlMs);
       res.json({
         user: result.user,
         business: result.business,
@@ -191,6 +199,7 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
       const businesses = await auth.listBusinesses(authContext.userId);
       const business = businesses.find((item) => item.id === authContext.businessId) ?? null;
       const shop = business ? await auth.readBusiness(business.id, authContext.userId) : null;
+      const readOnly = isDemoPhone(authContext.phone);
       res.json({
         user: {
           id: authContext.userId,
@@ -207,7 +216,12 @@ export function authRouter(loginRateMax = isTest ? 1000 : 20): Router {
             }
           : null,
         businesses,
-        permissions: authContext.role ? permissionsForRole(authContext.role) : [],
+        permissions: authContext.role
+          ? readOnly
+            ? permissionsForDemo(authContext.role)
+            : permissionsForRole(authContext.role)
+          : [],
+        readOnly,
       });
     }),
   );

@@ -37,7 +37,7 @@ export function Layout() {
     localStorage.setItem('bdbos_locale', next);
     document.documentElement.lang = next;
     await i18n.changeLanguage(next);
-    if (me) {
+    if (me && !me.readOnly) {
       await api('/api/auth/me', {
         method: 'PATCH',
         body: JSON.stringify({ preferredLocale: next }),
@@ -119,6 +119,9 @@ export function Layout() {
           </div>
         </header>
         {logoutError ? <p className="bg-red-50 px-4 py-2 text-sm text-red-700">{logoutError}</p> : null}
+        {me?.readOnly ? (
+          <p className="bg-amber-50 px-4 py-2 text-sm text-amber-950">{t('app.demoReadOnly')}</p>
+        ) : null}
         <main className="px-4 py-4 pb-24 md:pb-6">
           <Outlet />
         </main>

@@ -1,4 +1,8 @@
-/** Fake demo logins. These are not real people or phone numbers. */
+/**
+ * Fictional public demo logins. These are not real people or phone numbers.
+ * The API treats every phone in this file as a read-only visitor.
+ * Recovery codes exist so the seed can create the accounts. They are not published.
+ */
 export const DEMO_PASSWORD = 'DemoPass!123';
 
 export const DEMO = {
