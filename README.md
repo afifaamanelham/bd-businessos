@@ -80,9 +80,39 @@ A manager can reset a cashier only. An owner can reset anyone in that shop. A re
 
 Public demo sessions keep the same view of the shop and cannot use the change permissions above. The API rejects those requests. The screen hides the matching buttons as well.
 
-## Screenshots
+## Application Screenshots
 
-Screenshots are not in the repository yet.
+Screenshots from the live demo, using the fictional demo shops.
+
+### Nobanno Fashion House dashboard
+
+![Nobanno Fashion House dashboard with today's sales, profit, customer dues, low stock, and a 30-day sales chart](docs/screenshots/dashboard-nobanno.png)
+
+### Products
+
+![Product list with categories, variant counts, and prices](docs/screenshots/products.png)
+
+### Inventory
+
+![Stock page listing low-stock variants](docs/screenshots/inventory.png)
+
+### Point of sale
+
+![POS screen with product search and cart](docs/screenshots/pos.png)
+
+### Sales history
+
+![Sales history with numbered invoices](docs/screenshots/sales.png)
+
+### Customers
+
+![Customer list with outstanding dues](docs/screenshots/customers.png)
+
+### Rangdhanu Boutique dashboard
+
+A separate shop with its own sales, products, and stock.
+
+![Rangdhanu Boutique dashboard](docs/screenshots/dashboard-rangdhanu.png)
 
 ## Local installation
 
