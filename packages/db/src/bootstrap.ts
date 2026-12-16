@@ -66,12 +66,20 @@ export async function bootstrap(): Promise<void> {
     await admin.query(`ALTER ROLE app_auth SET statement_timeout = '30s'`);
     await admin.query(`ALTER ROLE app_auth SET lock_timeout = '10s'`);
 
+    const me = await admin.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user');
+    if (me.rows[0]?.rolsuper !== true) {
+      // A non-superuser owner (Neon) needs SET on app_owner to create a database owned by it.
+      await admin.query('GRANT app_owner TO CURRENT_USER WITH INHERIT FALSE, SET TRUE');
+    }
     for (const name of DATABASES) {
       await ensureDatabase(admin, name);
+      if (me.rows[0]?.rolsuper !== true) await admin.query('SET ROLE app_owner');
       await admin.query(`GRANT CONNECT ON DATABASE ${name} TO app_user, ai_reader, app_auth`);
       // Old migrations create objects before they SET ROLE.
       await admin.query(`GRANT CONNECT, CREATE ON DATABASE ${name} TO app_migrator`);
+      await admin.query('RESET ROLE');
     }
+    await assertAppRolesUnprivileged(admin);
   } finally {
     await admin.end();
   }
@@ -80,6 +88,8 @@ export async function bootstrap(): Promise<void> {
     const db = new pg.Client({ connectionString: databaseUrlWithName(superUrl, name) });
     await db.connect();
     try {
+      const dbSu = await db.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user');
+      if (dbSu.rows[0]?.rolsuper !== true) await db.query('SET ROLE app_owner');
       await db.query('GRANT USAGE, CREATE ON SCHEMA public TO app_migrator');
       // PUBLIC can create temporary tables by default. A temp table named
       // sessions would be searched before public.sessions inside an unqualified
@@ -114,7 +124,40 @@ async function ensureRole(
   if (existing.rowCount === 0) {
     await client.query(`CREATE ROLE ${name} ${login} ${passwordSql} ${flags}`);
   }
-  await client.query(`ALTER ROLE ${name} WITH ${login} ${passwordSql} ${flags}`);
+  const me = await client.query(
+    'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+  );
+  // Managed Postgres (Neon) owners are not superusers. Only a superuser may name
+  // SUPERUSER in ALTER ROLE, and only a role with BYPASSRLS may name BYPASSRLS.
+  let alterFlags = flags;
+  if (me.rows[0]?.rolsuper !== true) {
+    alterFlags = alterFlags.replace(/\bNOSUPERUSER\b/, '');
+    if (me.rows[0]?.rolbypassrls !== true) alterFlags = alterFlags.replace(/\bNOBYPASSRLS\b/, '');
+  }
+  await client.query(`ALTER ROLE ${name} WITH ${login} ${passwordSql} ${alterFlags.trim()}`);
+}
+
+/**
+ * Fail if an application role, or any role it can reach through membership
+ * (inherited, SET or ADMIN), is a superuser or can bypass row security,
+ * create databases, create roles, or replicate.
+ */
+async function assertAppRolesUnprivileged(client: pg.Client): Promise<void> {
+  const result = await client.query(
+    `WITH RECURSIVE reach(app, oid) AS (
+       SELECT rolname, oid FROM pg_roles WHERE rolname = ANY($1::text[])
+       UNION
+       SELECT reach.app, m.roleid FROM pg_auth_members m JOIN reach ON m.member = reach.oid
+     )
+     SELECT reach.app, r.rolname FROM reach JOIN pg_roles r ON r.oid = reach.oid
+     WHERE r.rolsuper OR r.rolbypassrls OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication
+     ORDER BY 1, 2`,
+    [['app_owner', 'app_migrator', 'app_auth', 'app_user', 'ai_reader']],
+  );
+  if (result.rowCount !== 0) {
+    const found = result.rows.map((row) => `${row.app} -> ${row.rolname}`).join(', ');
+    throw new Error(`Application roles reach privileged roles: ${found}.`);
+  }
 }
 
 async function ensureDatabase(client: pg.Client, name: string): Promise<void> {
