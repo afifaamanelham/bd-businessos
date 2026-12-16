@@ -21,3 +21,4 @@ packages/db/src/generated/
 Thumbs.db
 .idea/
 .vscode/
+.pgdata-utf8/

@@ -18,8 +18,8 @@ const server = new EmbeddedPostgres({
   password: 'postgres',
   port,
   persistent: true,
+  initdbFlags: ['--encoding=UTF8'],
 });
-
 async function main(): Promise<void> {
   try {
     await server.initialise();

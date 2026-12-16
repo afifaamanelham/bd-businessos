@@ -46,6 +46,7 @@ export {
   registerSchema,
   resetPasswordSchema,
   roleSchema,
+  STOCK_ADJUST_MAX_QUANTITY,
   settingsSchema,
   stockAdjustSchema,
   switchBusinessSchema,

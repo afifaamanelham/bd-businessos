@@ -164,14 +164,33 @@ export const updateVariantSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update.' });
 
-export const stockAdjustSchema = z.object({
-  variantId: uuidSchema,
-  type: z.enum(['OPENING', 'PURCHASE_IN', 'ADJUSTMENT']),
-  /** Signed for ADJUSTMENT (+ in, − out). Must be positive for OPENING and PURCHASE_IN. */
-  quantity: z.number().int(),
-  unitCostPoisha: z.number().int().nonnegative().optional(),
-  reason: z.string().trim().min(3).max(500),
-});
+/** Largest number of pieces one stock entry may add or remove. */
+export const STOCK_ADJUST_MAX_QUANTITY = 100000;
+
+export const stockAdjustSchema = z
+  .object({
+    /** One key per adjustment. A retry with the same key and details does not add stock again. */
+    idempotencyKey: uuidSchema,
+    variantId: uuidSchema,
+    type: z.enum(['OPENING', 'PURCHASE_IN', 'ADJUSTMENT']),
+    /** Signed for ADJUSTMENT (+ in, − out). Must be positive for OPENING and PURCHASE_IN. */
+    quantity: z
+      .number()
+      .int()
+      .min(-STOCK_ADJUST_MAX_QUANTITY)
+      .max(STOCK_ADJUST_MAX_QUANTITY)
+      .refine((value) => value !== 0, { message: 'Quantity cannot be zero.' }),
+    unitCostPoisha: z.number().int().nonnegative().optional(),
+    reason: z.string().trim().min(3).max(500),
+  })
+  .refine((value) => value.type === 'ADJUSTMENT' || value.quantity > 0, {
+    message: 'Opening stock and purchases must be more than zero.',
+    path: ['quantity'],
+  })
+  .refine((value) => value.type === 'ADJUSTMENT' || value.unitCostPoisha !== undefined, {
+    message: 'Enter the cost for stock that is coming in.',
+    path: ['unitCostPoisha'],
+  });
 
 export const createSaleSchema = z.object({
   idempotencyKey: uuidSchema,

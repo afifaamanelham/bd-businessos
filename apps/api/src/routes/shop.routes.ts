@@ -184,7 +184,8 @@ export function shopRouter(): Router {
     requirePermission('inventory.adjust'),
     validateBody(stockAdjustSchema),
     asyncRoute(async (req, res) => {
-      res.status(201).json(await stock.adjustStock(actorFrom(req), req.body));
+      const result = await stock.adjustStock(actorFrom(req), req.body);
+      res.status(result.replayed ? 200 : 201).json(result);
     }),
   );
 

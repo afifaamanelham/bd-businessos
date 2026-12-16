@@ -7,6 +7,7 @@ import { Button, Field, Panel, Status, inputClass } from '../components/ui.js';
 import { api } from '../lib/api.js';
 import { money, num } from '../lib/format.js';
 import { takaToPoisha } from '../lib/money.js';
+import { STOCK_QUERY_OPTIONS } from '../lib/stock.js';
 import { errorText, localName } from '../lib/text.js';
 
 interface Variant {
@@ -40,6 +41,7 @@ export function ProductsPage() {
   const query = useQuery({
     queryKey: ['products', q],
     queryFn: () => api<{ products: Product[] }>(`/api/products?q=${encodeURIComponent(q)}`),
+    ...STOCK_QUERY_OPTIONS,
   });
   return (
     <div className="space-y-4">
@@ -204,6 +206,7 @@ export function ProductDetailPage() {
   const query = useQuery({
     queryKey: ['product', id],
     queryFn: () => api<{ product: Product }>(`/api/products/${id}`),
+    ...STOCK_QUERY_OPTIONS,
   });
   if (!query.data) {
     return (

@@ -185,9 +185,13 @@ model StockMovement {
   returnId       String?           @map("return_id") @db.Uuid
   createdById    String?           @map("created_by_id") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Set for manual adjustments sent with a key. Old and sale/return rows stay NULL.
+  idempotencyKey         String? @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String? @map("idempotency_fingerprint")
 
   variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
 
+  @@unique([businessId, idempotencyKey], map: "stock_movements_idempotency_key")
   @@index([businessId, variantId, createdAt])
   @@map("stock_movements")
 }

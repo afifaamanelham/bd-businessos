@@ -88,6 +88,7 @@ describe('shop flows', () => {
     const variantId = product.body.product.variants[0].id as string;
 
     const opening = await owner.http.post('/api/inventory/adjustments').send({
+      idempotencyKey: randomUUID(),
       variantId,
       type: 'OPENING',
       quantity: 2,
@@ -99,6 +100,7 @@ describe('shop flows', () => {
     expect(opening.body.averageCostPoisha).toBe(80000);
 
     const purchase = await owner.http.post('/api/inventory/adjustments').send({
+      idempotencyKey: randomUUID(),
       variantId,
       type: 'PURCHASE_IN',
       quantity: 2,
@@ -205,6 +207,7 @@ describe('shop flows', () => {
     });
     const variantId = product.body.product.variants[0].id as string;
     await owner.http.post('/api/inventory/adjustments').send({
+      idempotencyKey: randomUUID(),
       variantId,
       type: 'OPENING',
       quantity: 1,
@@ -239,6 +242,7 @@ describe('shop flows', () => {
     });
     const variantId = product.body.product.variants[0].id as string;
     await owner.http.post('/api/inventory/adjustments').send({
+      idempotencyKey: randomUUID(),
       variantId,
       type: 'OPENING',
       quantity: 5,
@@ -297,6 +301,7 @@ describe('shop flows', () => {
     });
     const variantId = product.body.product.variants[0].id as string;
     await owner.http.post('/api/inventory/adjustments').send({
+      idempotencyKey: randomUUID(),
       variantId,
       type: 'OPENING',
       quantity: 1,

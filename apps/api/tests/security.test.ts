@@ -92,6 +92,8 @@ describe('security fixes', () => {
         cwd: apiRoot,
         encoding: 'utf8',
         timeout: 20000,
+        // On Windows pnpm is a .cmd file, which spawnSync cannot start without a shell.
+        shell: process.platform === 'win32',
         env: {
           ...process.env,
           NODE_ENV: 'production',
@@ -186,6 +188,7 @@ describe('security fixes', () => {
     expect(product.status).toBe(201);
     const variantId = product.body.product.variants[0].id as string;
     const opening = await http.post('/api/inventory/adjustments').send({
+      idempotencyKey: randomUUID(),
       variantId,
       type: 'OPENING',
       quantity: 5,
@@ -411,6 +414,7 @@ describe('security fixes', () => {
     const variantId = product.body.product.variants[0].id as string;
     expect(product.body.product.variants[0].costPricePoisha).toBe(80000);
     await owner.post('/api/inventory/adjustments').send({
+      idempotencyKey: randomUUID(),
       variantId,
       type: 'OPENING',
       quantity: 2,

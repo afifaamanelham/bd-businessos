@@ -9,6 +9,7 @@ import { api } from '../lib/api.js';
 import { nextSaleKey } from '../lib/idempotency.js';
 import { money, num } from '../lib/format.js';
 import { takaToPoisha } from '../lib/money.js';
+import { STOCK_QUERY_OPTIONS, refreshStockViews } from '../lib/stock.js';
 import { errorText, localName } from '../lib/text.js';
 
 interface VariantHit {
@@ -65,6 +66,7 @@ export function PosPage() {
   const variants = useQuery({
     queryKey: ['variants', q],
     queryFn: () => api<{ variants: VariantHit[] }>(`/api/variants?q=${encodeURIComponent(q)}`),
+    ...STOCK_QUERY_OPTIONS,
   });
   const customers = useQuery({
     queryKey: ['customers'],
@@ -130,7 +132,7 @@ export function PosPage() {
       setPaid('');
       setOrderDiscount('0');
       setKey(crypto.randomUUID());
-      await queryClient.invalidateQueries({ queryKey: ['variants'] });
+      await refreshStockViews(queryClient);
     } catch (err) {
       setError(errorText(err, t));
     }

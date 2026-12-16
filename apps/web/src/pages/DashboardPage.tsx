@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Panel, Status } from '../components/ui.js';
 import { api } from '../lib/api.js';
 import { money, num, when } from '../lib/format.js';
+import { STOCK_QUERY_OPTIONS } from '../lib/stock.js';
 import { localName } from '../lib/text.js';
 
 interface Dashboard {
@@ -29,7 +30,11 @@ interface Dashboard {
 
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
-  const query = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/api/dashboard') });
+  const query = useQuery({
+    queryKey: ['dashboard'],
+    queryFn: () => api<Dashboard>('/api/dashboard'),
+    ...STOCK_QUERY_OPTIONS,
+  });
   if (!query.data) {
     return (
       <Status
